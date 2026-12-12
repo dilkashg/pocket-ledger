@@ -493,12 +493,13 @@ var SYNC_KEY='pocket-ledger-sync';
 var meta=(function(){try{return JSON.parse(localStorage.getItem(SYNC_KEY))||{}}catch(e){return {}}})(); // {uid,rev,dirty}
 function saveMeta(){try{localStorage.setItem(SYNC_KEY,JSON.stringify(meta))}catch(e){}}
 var CFG=window.PL_CONFIG||{};
-var cloud={on:!!(CFG.url&&CFG.key&&window.supabase),client:null,session:null,status:'idle',msg:'',last:null};
+var cloud={on:!!(CFG.url&&CFG.key&&window.supabase),client:null,session:null,status:'idle',msg:'',info:'',mode:'signin',email:'',last:null};
 var edits=0,pushT=null,syncing=false,syncAgain=false;
 function save(){
   persist();edits++;
   if(cloud.on){meta.dirty=true;saveMeta();schedulePush()}
 }
+function freshDb(){var d0=seedSamples(defaults());d0.v=1;migrateCategories(d0);return d0}
 function hasReal(d){return d.txns.some(function(t){return !t.sample})}
 function setStatus(st,msg){
   cloud.status=st;cloud.msg=msg||'';
@@ -525,7 +526,10 @@ async function sync(){
   syncing=true;clearTimeout(pushT);setStatus('syncing');
   try{
     var uid=cloud.session.user.id;
-    if(meta.uid&&meta.uid!==uid){meta={uid:uid,dirty:true}}
+    if(meta.uid&&meta.uid!==uid){ // a different person is now signed in on this device: never mix their data with the previous person's
+      try{localStorage.setItem(KEY+'-before-cloud',JSON.stringify(db))}catch(e){}
+      db=freshDb();persist();meta={uid:uid,dirty:true};render();
+    }
     meta.uid=uid;
     var row=await fetchRow(uid);
     if(!row){
@@ -552,6 +556,14 @@ async function sync(){
   syncing=false;
   if(syncAgain&&cloud.status!=='conflict'){syncAgain=false;setTimeout(sync,300)}else syncAgain=false;
 }
+async function doSignOut(){
+  for(var n=0;n<25&&syncing;n++)await new Promise(function(r){setTimeout(r,200)});
+  if(meta.dirty||cloud.status==='conflict'){await sync();for(var m=0;m<25&&syncing;m++)await new Promise(function(r){setTimeout(r,200)})}
+  if(meta.dirty||cloud.status==='conflict'){toast('Not signed out: some changes are not synced yet');return}
+  try{await cloud.client.auth.signOut()}catch(e){}
+  db=freshDb();persist();meta={};saveMeta();cloud.mode='signin';cloud.msg='';cloud.info='';
+  render();toast('Signed out');
+}
 async function resolveConflict(choice){
   if(!cloud.session)return;
   try{
@@ -567,10 +579,26 @@ function renderCloud(){
   if(!cloud.on){
     h+='<p class="muted small" style="margin:0">Cloud sync is not set up yet. Your data is saved only in this browser.</p>';
   }else if(!cloud.session){
-    h+='<p class="muted small" style="margin:0 0 12px">Sign in to save your data to your private cloud account and use it on every device.</p>'
-      +'<form id="loginform" autocomplete="on"><div class="field" style="margin-bottom:10px"><label for="lg-email">Email</label><input class="in" id="lg-email" type="email" autocomplete="username" inputmode="email" value="'+esc(cloud.email||'')+'" required></div>'
-      +'<div class="field" style="margin-bottom:12px"><label for="lg-pw">Password</label><input class="in" id="lg-pw" type="password" autocomplete="current-password" required></div>'
-      +'<button class="btn" type="submit">Sign in</button></form>'
+    var md=cloud.mode||'signin',em=esc(cloud.email||'');
+    var emailF='<div class="field" style="margin-bottom:10px"><label for="lg-email">Email</label><input class="in" id="lg-email" type="email" autocomplete="username" inputmode="email" value="'+em+'" required></div>';
+    var pwF=function(auto,label){return '<div class="field" style="margin-bottom:12px"><label for="lg-pw">'+label+'</label><input class="in" id="lg-pw" type="password" autocomplete="'+auto+'" minlength="'+(md==='signin'?1:8)+'" required></div>'};
+    var msg=(cloud.msg?'<p class="small" style="color:var(--expense);margin:10px 0 0">'+esc(cloud.msg)+'</p>':'')+(cloud.info?'<p class="small" style="margin:10px 0 0">'+esc(cloud.info)+'</p>':'');
+    if(md==='signup'){
+      h+='<p class="muted small" style="margin:0 0 12px">Create your own account. Your ledger is private to your login and stored in the cloud so it follows you to every device.</p>'
+        +'<form id="signupform">'+emailF+pwF('new-password','Password (at least 8 characters)')+'<button class="btn" type="submit">Create account</button></form>'+msg
+        +'<p class="small" style="margin:12px 0 0"><button class="link" data-act="authmode" data-mode="signin">Back to sign in</button></p>';
+    }else if(md==='forgot'){
+      h+='<p class="muted small" style="margin:0 0 12px">Enter your email and we will send you a link to choose a new password.</p>'
+        +'<form id="forgotform">'+emailF+'<button class="btn" type="submit">Send reset link</button></form>'+msg
+        +'<p class="small" style="margin:12px 0 0"><button class="link" data-act="authmode" data-mode="signin">Back to sign in</button></p>';
+    }else{
+      h+='<p class="muted small" style="margin:0 0 12px">Sign in to save your data to your private cloud account and use it on every device.</p>'
+        +'<form id="loginform" autocomplete="on">'+emailF+pwF('current-password','Password')+'<button class="btn" type="submit">Sign in</button></form>'+msg
+        +'<p class="small" style="margin:12px 0 0;display:flex;gap:16px;flex-wrap:wrap"><button class="link" data-act="authmode" data-mode="signup">Create account</button><button class="link" data-act="authmode" data-mode="forgot">Forgot password?</button></p>';
+    }
+  }else if(cloud.mode==='recovery'){
+    h+='<p class="muted small" style="margin:0 0 12px">Choose a new password for '+esc(cloud.session.user.email||'your account')+'.</p>'
+      +'<form id="recoveryform"><div class="field" style="margin-bottom:12px"><label for="lg-pw">New password (at least 8 characters)</label><input class="in" id="lg-pw" type="password" autocomplete="new-password" minlength="8" required></div><button class="btn" type="submit">Save password</button></form>'
       +(cloud.msg?'<p class="small" style="color:var(--expense);margin:10px 0 0">'+esc(cloud.msg)+'</p>':'');
   }else{
     var st=cloud.status,cls=st==='ok'?'ok':(st==='syncing'?'busy':(st==='idle'?'':'bad'));
@@ -579,7 +607,7 @@ function renderCloud(){
     if(st==='conflict')h+='<p class="small" style="margin:0 0 10px">This device and your cloud account both have data that the other does not. Nothing has been overwritten. Choose which copy to keep.</p>'
       +'<div class="inline" style="flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-act="usecloud">Use cloud data</button><button class="btn sm danger" data-act="usedevice" data-confirm="Tap again to replace cloud">Use this device</button></div>';
     else if(cloud.msg)h+='<p class="muted small" style="margin:0 0 10px">'+esc(cloud.msg)+'</p>';
-    h+='<div class="inline"><button class="btn sm" data-act="syncnow">Sync now</button><button class="btn sm ghost" data-act="signout">Sign out</button></div>';
+    h+='<div class="inline"><button class="btn sm" data-act="syncnow">Sync now</button><button class="btn sm ghost" data-act="signout" data-confirm="Tap again to sign out">Sign out</button></div><p class="muted small" style="margin:10px 0 0">Signing out removes this device\'s copy. Your data stays in your cloud account.</p>';
   }
   c.innerHTML=h;
 }
@@ -593,9 +621,12 @@ function cloudBanner(){
 async function initCloud(){
   if(!cloud.on)return;
   try{
-    cloud.client=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+    cloud.client=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+    var hh=location.hash||'';
+    if(/error_description=/.test(hh)){var md=hh.match(/error_description=([^&]*)/);cloud.msg=decodeURIComponent((md&&md[1]||'').replace(/\+/g,' '))||'That link did not work.';if(/expired|invalid/i.test(cloud.msg))cloud.msg='That link has expired or was already used. Request a new one.';state.view='more';setTimeout(function(){go('more')},0)}
     cloud.client.auth.onAuthStateChange(function(ev,s){
       cloud.session=s;
+      if(ev==='PASSWORD_RECOVERY'){cloud.mode='recovery';setTimeout(function(){go('more')},0)}
       setTimeout(function(){if(s)sync();else{setStatus('idle');if(state.view==='more')renderCloud();if(state.view==='home')renderHome()}},0);
     });
     var r=await cloud.client.auth.getSession();
@@ -1085,7 +1116,8 @@ document.addEventListener('click',function(e){
   var act=el.dataset.act;if(!act)return;
   var box=el.closest('[data-acct]'),cd=el.closest('details.cd');
   if(act==='syncnow'){if(cloud.status==='error'||cloud.status==='offline')cloud.status='idle';sync();return}
-  else if(act==='signout'){cloud.client.auth.signOut();return}
+  else if(act==='signout'){confirmBtn(el,doSignOut);return}
+  else if(act==='authmode'){cloud.mode=el.dataset.mode;cloud.msg='';cloud.info='';renderCloud();return}
   else if(act==='usecloud'){resolveConflict('cloud');return}
   else if(act==='usedevice'){confirmBtn(el,function(){resolveConflict('device')});return}
   if(act==='clearsamples'){db.txns=db.txns.filter(function(t){return !t.sample});save();toast('Sample entries cleared');render()}
@@ -1136,13 +1168,35 @@ document.addEventListener('change',function(e){
 document.addEventListener('input',function(e){if(e.target.id==='q'){state.q=e.target.value;renderActivity()}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('#catsheet').hidden)closePicker()});
 document.addEventListener('submit',function(e){
-  if(e.target.id!=='loginform')return;
+  var id=e.target.id;
+  if(id!=='loginform'&&id!=='signupform'&&id!=='forgotform'&&id!=='recoveryform')return;
   e.preventDefault();
-  var em=$('#lg-email').value.trim(),pw=$('#lg-pw').value;
-  cloud.msg='';cloud.email=em;
-  cloud.client.auth.signInWithPassword({email:em,password:pw}).then(function(r){
-    if(r.error){cloud.msg=r.error.message==='Invalid login credentials'?'Wrong email or password.':r.error.message;renderCloud()}
-  }).catch(function(err){cloud.msg='Could not reach the cloud. Check your connection.';renderCloud()});
+  var emEl=$('#lg-email'),pwEl=$('#lg-pw'),em=emEl?emEl.value.trim():'',pw=pwEl?pwEl.value:'';
+  cloud.msg='';cloud.info='';if(emEl)cloud.email=em;
+  var net=function(){cloud.msg='Could not reach the cloud. Check your connection.';renderCloud()};
+  var back=location.origin+location.pathname;
+  if(id==='loginform'){
+    cloud.client.auth.signInWithPassword({email:em,password:pw}).then(function(r){
+      if(r.error){cloud.msg=/invalid login/i.test(r.error.message)?'Wrong email or password.':(/not confirmed/i.test(r.error.message)?'Please confirm your email first. Check your inbox for the link.':r.error.message);renderCloud()}
+    }).catch(net);
+  }else if(id==='signupform'){
+    cloud.client.auth.signUp({email:em,password:pw,options:{emailRedirectTo:back}}).then(function(r){
+      if(r.error){cloud.msg=r.error.message;renderCloud();return}
+      if(r.data&&r.data.session)return; // signed in straight away
+      if(r.data&&r.data.user&&r.data.user.identities&&r.data.user.identities.length===0){cloud.msg='That email already has an account. Try signing in or reset the password.';renderCloud();return}
+      cloud.mode='signin';cloud.info='Almost done. We sent a confirmation link to '+em+'. Open it, then come back here and sign in.';renderCloud();
+    }).catch(net);
+  }else if(id==='forgotform'){
+    cloud.client.auth.resetPasswordForEmail(em,{redirectTo:back}).then(function(r){
+      if(r.error){cloud.msg=r.error.message;renderCloud();return}
+      cloud.mode='signin';cloud.info='If that email has an account, a reset link is on its way. Open it on this device.';renderCloud();
+    }).catch(net);
+  }else{
+    cloud.client.auth.updateUser({password:pw}).then(function(r){
+      if(r.error){cloud.msg=r.error.message;renderCloud();return}
+      cloud.mode='signin';cloud.msg='';toast('Password updated');renderCloud();
+    }).catch(net);
+  }
 });
 $('#form').addEventListener('submit',submitForm);
 $('#f-del').addEventListener('click',function(){
