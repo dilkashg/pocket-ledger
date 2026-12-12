@@ -513,6 +513,14 @@ function save(){
   persist();edits++;
   if(cloud.on){meta.dirty=true;saveMeta();schedulePush()}
 }
+function isPristine(d){ // true when a saved ledger has no real entries and untouched default accounts/categories
+  try{
+    if(!(d&&Array.isArray(d.txns)&&d.accounts&&d.categories))return false;
+    if(d.txns.some(function(t){return !t.sample}))return false;
+    var c=JSON.parse(JSON.stringify(d));migrate(c);migrateCategories(c);var f=freshDb();
+    return JSON.stringify(c.accounts)===JSON.stringify(f.accounts)&&JSON.stringify(c.categories)===JSON.stringify(f.categories);
+  }catch(e){return false}
+}
 function freshDb(){var d0=defaults();d0.v=1;migrateCategories(d0);return d0}
 function hasReal(d){return d.txns.some(function(t){return !t.sample})}
 function setStatus(st,msg){
@@ -553,7 +561,10 @@ async function sync(){
       if(ins.error)throw ins.error;
       meta.rev=1;meta.dirty=(edits!==mark);saveMeta();setStatus('ok');
     }else if(meta.rev==null||meta.rev===undefined){
-      if(hasReal(db)){setStatus('conflict');}
+      if(hasReal(db)){
+        if(isPristine(row.data)){meta.rev=row.rev;meta.dirty=true;saveMeta();syncAgain=true} // cloud copy holds nothing of value: keep this device's entries
+        else setStatus('conflict');
+      }
       else{adopt(row);setStatus('ok')}
     }else if(row.rev>meta.rev){
       if(meta.dirty){setStatus('conflict')}else{adopt(row);setStatus('ok')}
