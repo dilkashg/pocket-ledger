@@ -70,7 +70,14 @@ Open the live address in Safari. Optional: More -> Cloud sync -> sign in. To ins
 3. Approve or Decline there. You can also Remove or restore people later.
 There is no email or push notification; you check in the app.
 
-**Importing data:** More -> Import transactions accepts CSV with columns `date, type, amount, category, subcategory, account, to_account, description`.
+**Importing a CIBC credit card statement (PDF):** More -> Import transactions -> choose the statement PDF. The app reads it on your device (the PDF is never uploaded; the PDF reader library loads from a CDN the first time), then shows a preview:
+- It checks the parsed total against the statement's own total and says if they match.
+- It picks the account from the card's last four digits (it remembers your choice), and offers to record the card payment as a transfer from a bank account.
+- It guesses categories in this order: your own saved choices, your past entries, built-in merchant keywords, then CIBC's spend category. Rows it is unsure about are marked **Check**. Change a category and every row from the same merchant changes too, and the app remembers it for next time (stored in your ledger as `rules`).
+- Re-importing the same statement is safe: entries already in the app are skipped.
+- Only CIBC **credit card** statements are supported so far. Chequing/savings statements need their own reader (add one once a sample PDF layout is available).
+
+**Importing a CSV:** More -> Import transactions accepts CSV with columns `date, type, amount, category, subcategory, account, to_account, description`.
 
 **Moving data between copies of the app:** More -> Backup & restore -> Create backup -> Copy; on the other copy paste into Restore.
 

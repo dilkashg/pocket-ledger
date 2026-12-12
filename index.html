@@ -157,6 +157,19 @@ body.gated>*:not(#gate):not(script):not(style):not(.toast){display:none!importan
 .gatebox{width:100%;max-width:400px}
 .gatebox h1{font-size:28px;margin:0 0 4px;text-align:center}
 .gatebox>p{text-align:center;margin:0 0 18px}
+.stmthead b{font-size:15px}
+.chkrow{display:flex;gap:10px;align-items:flex-start;font-size:13px;margin:0}
+.chkrow input,.strow>input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:var(--brand)}
+.strows{margin-top:6px}
+.strow{display:flex;gap:10px;align-items:flex-start;padding:10px 0 10px 8px;border-top:1px solid var(--line);border-left:3px solid transparent}
+.strow.chk{border-left-color:var(--expense)}
+.strow.dup{opacity:.5}
+.stmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.sttop{display:flex;gap:8px;align-items:baseline}
+.stdate{font-size:12px;font-weight:800;color:var(--muted);flex:none;min-width:44px}
+.stdesc{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sttop b{flex:none;font-size:13px}
+.sttop b.inc{color:var(--income)}
 .prow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .prow b{word-break:break-all}
 .cloud-st{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 12px}
@@ -326,9 +339,10 @@ textarea.in{min-height:96px;resize:vertical;font-size:12px;font-family:ui-monosp
     <div class="card"><div class="card-h"><h3>Expense categories</h3></div><div id="cat-expense"></div></div>
     <div class="card"><div class="card-h"><h3>Income categories</h3></div><div id="cat-income"></div></div>
     <div class="card" id="importcard"><div class="card-h"><h3>Import transactions</h3></div>
-      <p class="muted small" style="margin:0 0 12px">Choose a CSV file or paste its text. Columns: <b>date</b> (YYYY-MM-DD), <b>type</b> (expense, income or transfer), <b>amount</b>, <b>category</b>, <b>subcategory</b>, <b>account</b>, <b>to_account</b>, <b>description</b>. Commas or semicolons both work. Nothing is added until you review the preview and tap Import.</p>
+      <p class="small" style="margin:0 0 12px"><b>CIBC credit card statement (PDF):</b> just choose the PDF below. The app reads it on your device (nothing is uploaded), sorts the transactions into categories, checks the total against the statement, and shows a preview. Fix any category and the app remembers it next time.</p>
+      <p class="muted small" style="margin:0 0 12px"><b>CSV file:</b> Choose a CSV file or paste its text. Columns: <b>date</b> (YYYY-MM-DD), <b>type</b> (expense, income or transfer), <b>amount</b>, <b>category</b>, <b>subcategory</b>, <b>account</b>, <b>to_account</b>, <b>description</b>. Commas or semicolons both work. Nothing is added until you review the preview and tap Import.</p>
       <div class="field" style="margin-bottom:12px"><label for="imp-acc">Rows without an account go to</label><select class="in" id="imp-acc"></select></div>
-      <input type="file" id="impfile" accept=".csv,.txt,text/csv,text/plain" class="small" style="margin-bottom:10px">
+      <input type="file" id="impfile" accept=".pdf,.csv,.txt,application/pdf,text/csv,text/plain" class="small" style="margin-bottom:10px">
       <textarea class="in" id="imptext" placeholder="…or paste CSV text here"></textarea>
       <div class="inline" style="margin-top:10px"><button class="btn sm" data-act="imppreview">Preview</button></div>
       <div id="impout" style="margin-top:12px"></div>
@@ -1219,6 +1233,234 @@ function renderImportPreview(){
   if(p.ok.length)h+='<button class="btn block" data-act="impgo" style="margin-top:8px">Import '+p.ok.length+' transactions</button>';
   out.innerHTML=h;
 }
+/* ---------- CIBC credit-card statement reader (pure functions: lines in, transactions out) ---------- */
+var FULL_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+var SHORT_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var SPEND_CATS=['Professional and Financial Services','Personal and Household Expenses','Hotel, Entertainment and Recreation','Home and Office Improvement','Foreign Currency Transactions','Health and Education','Retail and Grocery','Transportation','Restaurants','Other Transactions'];
+function pdfLines(items){ // text pieces with x/y positions -> readable lines, top to bottom, left to right
+  var L=[];
+  items.slice().sort(function(a,b){return b.y-a.y||a.x-b.x}).forEach(function(i){
+    var l=null;for(var k=0;k<L.length;k++){if(Math.abs(L[k].y-i.y)<=2.5){l=L[k];break}}
+    if(!l){l={y:i.y,it:[]};L.push(l)}l.it.push(i)});
+  L.sort(function(a,b){return b.y-a.y});
+  return L.map(function(l){return l.it.sort(function(a,b){return a.x-b.x}).map(function(i){return i.s}).join(' ').replace(/\s+/g,' ').trim()});
+}
+function cibcParse(pages){ // pages: array of arrays of lines
+  var lines=[];pages.forEach(function(p){p.forEach(function(l){var s=l.replace(/\*\d{6,}\*/g,' ').replace(/\s+/g,' ').trim();if(s)lines.push(s)})});
+  var all=lines.join('\n');
+  if(!/CIBC/.test(all)||!/Your new charges and credits|Your payments/.test(all))return {error:'unrecognised'};
+  var per=all.match(new RegExp('('+FULL_MONTHS.join('|')+')\\s+(\\d{1,2})\\s+to\\s+('+FULL_MONTHS.join('|')+')\\s+(\\d{1,2}),\\s*(\\d{4})'));
+  if(!per)return {error:'no-period'};
+  var sm=FULL_MONTHS.indexOf(per[1]),em=FULL_MONTHS.indexOf(per[3]),ey=+per[5],sy=sm>em?ey-1:ey;
+  var start=new Date(sy,sm,+per[2]),end=new Date(ey,em,+per[4]);
+  var cardM=all.match(/(\d{4}) X{4} X{4} (\d{4})/),nameM=all.match(/(CIBC [A-Za-z ®™*]*?(?:Visa|Mastercard|MasterCard)(?: Card)?)/);
+  var yearFor=function(mi,d){var y=ey,dt=new Date(y,mi,d);if(dt.getTime()>end.getTime()+7*864e5)y=ey-1;return y};
+  var rowRe=/^([A-Z][a-z]{2}) (\d{1,2}) ([A-Z][a-z]{2}) (\d{1,2}) (.+) (-?[\d,]+\.\d{2})$/;
+  var fxRe=/^[\d,]+\.\d{2} [A-Z]{3} @ [\d.]+\*{0,2}$/;
+  var rows=[],sec='',last=null,total=null,sawTotal=false;
+  lines.forEach(function(l){
+    if(/^Your payments/.test(l)){sec='pay';return}
+    if(/^Your new charges and credits/.test(l)){sec='chg';return}
+    if(/^Total payments/.test(l)){sec='';return}
+    var tm=l.match(/^Total for [\d X]+ \$([\d,]+\.\d{2})/);
+    if(tm){total=(total||0)+parseFloat(tm[1].replace(/,/g,''));sawTotal=true;sec='';return}
+    if(!sec)return;
+    if(fxRe.test(l)&&last){last.fx=l.replace(/\*+$/,'');return}
+    var m=l.match(rowRe);if(!m)return;
+    var mi=SHORT_MONTHS.indexOf(m[1]);if(mi<0)return;
+    var desc=m[5].replace(/^Ý\s*/,''),spend='';
+    for(var k=0;k<SPEND_CATS.length;k++){if(desc.slice(-SPEND_CATS[k].length)===SPEND_CATS[k]){spend=SPEND_CATS[k];desc=desc.slice(0,desc.length-spend.length).trim();break}}
+    var amt=parseFloat(m[6].replace(/,/g,'')),d=+m[2],y=yearFor(mi,d);
+    var r={date:y+'-'+(mi<9?'0':'')+(mi+1)+'-'+(d<10?'0':'')+d,desc:desc.replace(/\s+/g,' '),spend:spend,amount:Math.round(Math.abs(amt)*100)/100,kind:sec==='pay'?'payment':(amt<0?'credit':'purchase'),fx:''};
+    rows.push(r);last=r;
+  });
+  var buy=0,cr=0;rows.forEach(function(r){if(r.kind==='purchase')buy+=r.amount;else if(r.kind==='credit')cr+=r.amount});
+  var net=Math.round((buy-cr)*100)/100;
+  return {card:{name:nameM?nameM[1].replace(/\s+/g,' ').trim():'CIBC card',last4:cardM?cardM[2]:''},
+    period:{start:start,end:end},rows:rows,statementTotal:sawTotal?Math.round(total*100)/100:null,net:net,
+    matches:sawTotal?Math.abs(net-total)<0.005:null};
+}
+
+/* ---------- statement import: read PDF, categorise, preview, import ---------- */
+var stPlan=null;
+var PDFJS_V='3.11.174',pdfReady=null;
+function loadPdfJs(){
+  if(window.pdfjsLib)return Promise.resolve();
+  if(pdfReady)return pdfReady;
+  pdfReady=new Promise(function(res,rej){
+    var s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/pdfjs-dist@'+PDFJS_V+'/build/pdf.min.js';
+    s.onload=function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@'+PDFJS_V+'/build/pdf.worker.min.js';res()};
+    s.onerror=function(){pdfReady=null;rej(new Error('offline'))};
+    document.head.appendChild(s);
+  });
+  return pdfReady;
+}
+async function readPdf(file){
+  await loadPdfJs();
+  var buf=await file.arrayBuffer();
+  var pdf=await window.pdfjsLib.getDocument({data:buf}).promise,pages=[];
+  for(var p=1;p<=pdf.numPages;p++){
+    var pg=await pdf.getPage(p),tc=await pg.getTextContent();
+    pages.push(pdfLines(tc.items.filter(function(i){return i.str&&i.str.trim()!==''}).map(function(i){return {s:i.str,x:i.transform[4],y:i.transform[5]}})));
+  }
+  return pages;
+}
+
+/* categories: your own saved choices first, then your past entries, then built-in keywords, then CIBC's own spend category */
+var KW=[
+  [/DOLLARAMA/,'Shopping',''],
+  [/AMAZON.*PRIME|PRIME MEMBER|NETFLIX|SPOTIFY|DISNEY|APPLE\.COM\/BILL|ICLOUD|YOUTUBE|OPENAI|ANTHROPIC|ADOBE|DROPBOX|AUDIBLE|CRAVE/,'Subscriptions',''],
+  [/ROGERS|BELL (CANADA|MOBILITY)|TELUS|FIDO|KOODO|FREEDOM MOBILE|VIRGIN PLUS|PUBLIC MOBILE|CHATR/,'Phone Bill',''],
+  [/FNP|REMITLY|WESTERN UNION|XOOM|WISE\b/,'Family & Remittance','Gifts for family'],
+  [/LYFT|UBER(?! ?EATS)|TAXI/,'Transport','Cab / ride share'],
+  [/PRESTO|OC TRANSPO|TRANSIT/,'Transport','Transit'],
+  [/PETRO|SHELL|ESSO|SUNOCO|HUSKY|ULTRAMAR|GAS BAR/,'Transport','Fuel'],
+  [/PARKING|IMPARK|GREEN P\b/,'Transport','Parking'],
+  [/WAL-?MART|FRESHCO|FARM BOY|RCSS|REAL CDN|NASA FOOD|INSTACART|LOBLAW|SOBEYS|NO FRILLS|FOOD BASICS|COSTCO|FORTINOS|ADONIS|T&T|DEPANNEUR|SUPERSTORE|METRO\b/,'Groceries',''],
+  [/COFFEE|CAFE|STARBUCKS|TIM HORTON|BAKERY|UNCLE TETSU|DONUT|CHOCO|GELATO|ICE CREAM|DESSERT|BUBBLE TEA/,'Food & Dining','Coffee & snacks'],
+  [/DOORDASH|UBER ?EATS|SKIP ?THE ?DISHES|MCDONALD|SUBWAY|BURGER|PIZZA|KFC|A&W|WENDY|RESTAURANT|BISTRO|GRILL/,'Food & Dining','Food'],
+  [/SHEIN|ZARA|H&M|\bGAP\b|URBAN PLANET|WINNERS|MARSHALLS|OLD NAVY|UNIQLO|ARITZIA|LULULEMON|NIKE|ADIDAS/,'Shopping','Clothing'],
+  [/BATH & BODY|SEPHORA|BEAUTY|SALON|BARBER|SPA\b/,'Personal Care',''],
+  [/BEST BUY|APPLE STORE|CANADA COMPUTERS|MEMORY EXPRESS/,'Shopping','Electronics'],
+  [/IKEA|HOMESENSE|HOME DEPOT|CANADIAN TIRE|STRUCTUBE|ALTARED/,'Shopping','Home'],
+  [/AMAZON|AMZN/,'Shopping',''],
+  [/SHOPPERS|REXALL|PHARMA|DRUG MART|JEAN COUTU|LONDON DRUGS/,'Health','Pharmacy'],
+  [/DENTAL|DENTIST|CLINIC|PHYSIO|OPTOM/,'Health','Doctor & dental'],
+  [/GOODLIFE|PLANET FIT|FITNESS|GYM\b/,'Health','Fitness'],
+  [/CINEPLEX|CINEMA|MOVIE|THEATRE|TICKETMASTER/,'Entertainment','Movies & events'],
+  [/STEAM|PLAYSTATION|XBOX|NINTENDO/,'Entertainment','Games'],
+  [/AIR CANADA|WESTJET|FLAIR|PORTER AIR|AIRBNB|BOOKING\.COM|EXPEDIA|VIA RAIL/,'Travel',''],
+  [/ANNUAL FEE|INTEREST CHARGE|FOREIGN EXCHANGE FEE/,'Fees & Interest','']
+];
+var SPEND_MAP={'Restaurants':['Food & Dining','Food'],'Transportation':['Transport',''],'Retail and Grocery':['Shopping',''],'Home and Office Improvement':['Shopping','Home'],'Personal and Household Expenses':['Personal Care',''],'Professional and Financial Services':['Other',''],'Hotel, Entertainment and Recreation':['Entertainment',''],'Health and Education':['Health',''],'Foreign Currency Transactions':['Other',''],'Other Transactions':['Other','']};
+function merchantKey(desc){return String(desc||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,10)}
+function fitCat(type,cat,sub){ // only use categories that exist in this ledger
+  var cats=db.categories[type]||{};
+  if(!cats[cat]){var any=type==='income'?'Miscellaneous':'Other';if(!cats[any])return [Object.keys(cats)[0]||'Other',''];return [any,'']}
+  return [cat,cats[cat].indexOf(sub)>=0?sub:''];
+}
+function histMap(){
+  var m={};
+  db.txns.slice().sort(function(a,b){return a.date<b.date?-1:1}).forEach(function(t){
+    if(t.type!=='expense'||!t.desc||!t.cat)return;
+    var k=merchantKey(t.desc);if(k.length>=6)m[k]=[t.cat,t.sub||''];
+  });
+  return m;
+}
+function categorise(r,hist){
+  if(r.kind==='credit'){var f=fitCat('income','Refunds','');return {cat:f[0],sub:f[1],conf:'known'}}
+  var key=merchantKey(r.desc),up=r.desc.toUpperCase(),hit,f2;
+  if(db.rules&&db.rules[key]){f2=fitCat('expense',db.rules[key][0],db.rules[key][1]);return {cat:f2[0],sub:f2[1],conf:'known'}}
+  if(hist[key]){f2=fitCat('expense',hist[key][0],hist[key][1]);return {cat:f2[0],sub:f2[1],conf:'known'}}
+  for(var i=0;i<KW.length;i++){if(KW[i][0].test(up)){f2=fitCat('expense',KW[i][1],KW[i][2]);return {cat:f2[0],sub:f2[1],conf:'rule'}}}
+  hit=SPEND_MAP[r.spend]||['Other',''];f2=fitCat('expense',hit[0],hit[1]);
+  return {cat:f2[0],sub:f2[1],conf:(r.spend==='Restaurants'||r.spend==='Transportation')?'rule':'guess'};
+}
+function stDefaultCard(last4){
+  if(last4&&db.cardMap&&db.cardMap[last4]&&acct(db.cardMap[last4]))return db.cardMap[last4];
+  var cc=db.accounts.filter(function(a){return a.kind==='credit'}),v=cc.filter(function(a){return /visa|cibc/i.test(a.name)})[0]||cc[0];
+  return (v||db.accounts[0]||{}).id;
+}
+function stDefaultPayFrom(){
+  var b=db.accounts.filter(function(a){return a.kind==='bank'});
+  return (b.filter(function(a){return /chequ|check/i.test(a.name)})[0]||b[0]||{}).id;
+}
+function stRowTx(r,p){
+  var t={date:r.date,desc:r.desc+(r.fx?' ('+r.fx+')':''),amount:r.amount};
+  if(r.kind==='payment'){t.type='transfer';t.account=p.payFrom;t.toAccount=p.accId;t.desc='Credit card payment'}
+  else{t.account=p.accId;t.type=r.kind==='credit'?'income':'expense';t.cat=r.cat;t.sub=r.sub}
+  return t;
+}
+function stMarkDups(p){
+  var existing={};db.txns.forEach(function(t){var k=dupKey(t);existing[k]=(existing[k]||0)+1});
+  p.rows.forEach(function(r){
+    r.dup=false;var t=stRowTx(r,p);
+    if(r.kind==='payment'){
+      var d0=new Date(r.date+'T12:00:00').getTime();
+      r.dup=db.txns.some(function(x){return x.type==='transfer'&&x.account===p.payFrom&&x.toAccount===p.accId&&Math.abs(x.amount-r.amount)<0.005&&Math.abs(new Date(x.date+'T12:00:00').getTime()-d0)<=5*864e5});
+    }else{var k=dupKey(t);if(existing[k]>0){existing[k]--;r.dup=true}}
+  });
+}
+function stBuild(parsed){
+  var hist=histMap(),p={meta:parsed,accId:stDefaultCard(parsed.card.last4),payFrom:stDefaultPayFrom(),rows:[]};
+  parsed.rows.forEach(function(r,i){
+    var c=r.kind==='payment'?{cat:'',sub:'',conf:'known'}:categorise(r,hist);
+    p.rows.push({i:i,date:r.date,desc:r.desc,spend:r.spend,fx:r.fx,amount:r.amount,kind:r.kind,key:merchantKey(r.desc),cat:c.cat,sub:c.sub,conf:c.conf,on:true,dup:false});
+  });
+  stMarkDups(p);
+  return p;
+}
+async function handleStatementFile(file){
+  var out=$('#impout');impPlan=null;stPlan=null;
+  out.innerHTML='<p class="muted small" style="margin:0">Reading the statement…</p>';
+  try{
+    var pages=await readPdf(file),parsed=cibcParse(pages);
+    if(parsed.error||!parsed.rows.length){
+      out.innerHTML='<p style="color:var(--expense);font-weight:700;margin:0 0 4px">This PDF is not a CIBC credit card statement the app can read yet.</p><p class="muted small" style="margin:0">CIBC credit card statements work today. For anything else, use a CSV file.</p>';return;
+    }
+    stPlan=stBuild(parsed);renderStmt();
+  }catch(e){
+    var pw=e&&(e.name==='PasswordException');
+    out.innerHTML='<p style="color:var(--expense);font-weight:700;margin:0">'+(pw?'This PDF is password protected. Open it, save an unlocked copy, and try again.':(e&&e.message==='offline'?'Could not load the PDF reader. Check your connection and try again.':'Could not read this PDF.'))+'</p>';
+  }
+}
+function stCatOptions(r){
+  var type=r.kind==='credit'?'income':'expense',cats=db.categories[type],cur=r.cat+'|'+r.sub,h='';
+  Object.keys(cats).forEach(function(c){
+    h+='<option value="'+esc(c+'|')+'"'+(cur===c+'|'?' selected':'')+'>'+esc(c)+'</option>';
+    cats[c].forEach(function(s){h+='<option value="'+esc(c+'|'+s)+'"'+(cur===c+'|'+s?' selected':'')+'>'+esc(c+' › '+s)+'</option>'});
+  });
+  if(!cats[r.cat])h='<option value="'+esc(r.cat+'|'+r.sub)+'" selected>'+esc(r.cat)+'</option>'+h;
+  return h;
+}
+function stDay(s){var q=s.split('-');return new Date(+q[0],+q[1]-1,+q[2]).toLocaleDateString('en-CA',{month:'short',day:'numeric'})}
+function renderStmt(){
+  var out=$('#impout'),p=stPlan;if(!p){return}
+  var m=p.meta,cur=(acct(p.accId)||{}).currency||'CAD';
+  var live=p.rows.filter(function(r){return r.on&&!r.dup&&r.kind!=='payment'}),pay=p.rows.filter(function(r){return r.kind==='payment'})[0];
+  var spent=0,refund=0,look=0;live.forEach(function(r){if(r.kind==='credit')refund+=r.amount;else spent+=r.amount;if(r.conf==='guess')look++});
+  var dups=p.rows.filter(function(r){return r.dup}).length;
+  var h='<div class="stmthead"><b>'+esc(m.card.name)+(m.card.last4?' ····'+esc(m.card.last4):'')+'</b><div class="muted small">Statement '+m.period.start.toLocaleDateString('en-CA',{month:'short',day:'numeric'})+' – '+m.period.end.toLocaleDateString('en-CA',{month:'short',day:'numeric',year:'numeric'})+'</div></div>';
+  if(m.matches===true)h+='<p class="small" style="margin:8px 0;color:var(--income);font-weight:700">✓ Adds up to the statement total ('+fmt(m.statementTotal,cur)+')</p>';
+  else if(m.matches===false)h+='<p class="small" style="margin:8px 0;color:var(--expense);font-weight:700">⚠ Read '+fmt(m.net,cur)+' but the statement says '+fmt(m.statementTotal,cur)+'. Check the list before importing.</p>';
+  h+='<div class="field" style="margin:10px 0"><label for="st-acc">Add to account</label><select class="in" id="st-acc">'+accOpts(p.accId)+'</select></div>';
+  if(pay){
+    h+='<label class="chkrow"><input type="checkbox" id="st-payon"'+(pay.on?' checked':'')+(pay.dup?' disabled':'')+'><span>Record the '+fmt(pay.amount,cur)+' payment ('+esc(stDay(pay.date))+') as a transfer from</span></label>'
+      +'<select class="in sm" id="st-payfrom" style="margin:6px 0 10px">'+opts(db.accounts.filter(function(a){return a.kind==='bank'}).map(function(a){return {v:a.id,l:a.name}}),p.payFrom)+'</select>'
+      +(pay.dup?'<p class="muted small" style="margin:0 0 8px">That transfer is already in the app.</p>':'');
+  }
+  h+='<div class="stats"><div class="stat"><span>To import</span><b class="num">'+live.length+'</b></div><div class="stat"><span>Already in app</span><b class="num">'+dups+'</b></div><div class="stat"><span>Please check</span><b class="num" style="color:'+(look?'var(--expense)':'var(--ink)')+'">'+look+'</b></div></div>';
+  h+='<p class="small" style="margin:12px 0 4px">Expenses <b style="color:var(--expense)">'+fmt(spent,cur)+'</b>'+(refund?' · Refunds <b style="color:var(--income)">'+fmt(refund,cur)+'</b>':'')+'</p>';
+  if(look)h+='<p class="muted small" style="margin:0 0 6px">Rows marked <b>Check</b> are my best guess. Change any category here and the app remembers it for next time.</p>';
+  h+='<div class="strows">';
+  p.rows.forEach(function(r){
+    if(r.kind==='payment')return;
+    h+='<div class="strow'+(r.dup?' dup':'')+(r.conf==='guess'&&!r.dup?' chk':'')+'"><input type="checkbox" data-stoff="'+r.i+'"'+(r.on&&!r.dup?' checked':'')+(r.dup?' disabled':'')+' aria-label="Include"><div class="stmain">'
+      +'<div class="sttop"><span class="stdate">'+esc(stDay(r.date))+'</span><span class="stdesc">'+esc(r.desc)+'</span><b class="num '+(r.kind==='credit'?'inc':'')+'">'+(r.kind==='credit'?'+':'')+fmt(r.amount,cur)+'</b></div>'
+      +(r.dup?'<div class="muted small">Already in the app</div>':'<select class="in sm" data-stcat="'+r.i+'" aria-label="Category">'+stCatOptions(r)+'</select>'+(r.fx?'<div class="muted small">'+esc(r.fx)+'</div>':''))
+      +'</div></div>';
+  });
+  h+='</div>';
+  if(live.length||(pay&&pay.on&&!pay.dup))h+='<button class="btn block" data-act="stgo" style="margin-top:12px">Import '+(live.length+(pay&&pay.on&&!pay.dup?1:0))+' transactions</button>';
+  out.innerHTML=h;
+}
+function stImport(){
+  var p=stPlan;if(!p)return;var made=[];
+  p.rows.forEach(function(r){
+    if(!r.on||r.dup)return;
+    var t=stRowTx(r,p);t.id=uid()+made.length;made.push(t);
+  });
+  if(!made.length){toast('Nothing new to import');return}
+  db.rules=db.rules||{};
+  p.rows.forEach(function(r){if(r.on&&!r.dup&&r.conf==='user'&&r.kind==='purchase'&&r.key.length>=6)db.rules[r.key]=[r.cat,r.sub]});
+  db.cardMap=db.cardMap||{};if(p.meta.card.last4)db.cardMap[p.meta.card.last4]=p.accId;
+  db.txns=db.txns.concat(made);db.lastImport=made.map(function(t){return t.id});save();
+  var mx=made.reduce(function(a,t){return t.date>a?t.date:a},'');
+  state.actMonth=mx.slice(0,7)>mkey(new Date())?mkey(new Date()):mx.slice(0,7);
+  stPlan=null;$('#impout').innerHTML='';toast(made.length+' transactions imported');go('activity');
+}
+
 function renderUndo(){
   var n=(db.lastImport||[]).length;
   $('#impundo').innerHTML=n?'<button class="btn sm danger" data-act="impundo" data-confirm="Tap again to undo">Undo last import ('+n+')</button>':'';
@@ -1252,6 +1494,7 @@ document.addEventListener('click',function(e){
   if(act==='syncnow'){if(cloud.status==='error'||cloud.status==='offline')cloud.status='idle';sync();return}
   else if(act==='signout'){confirmBtn(el,doSignOut);return}
   else if(act==='authmode'){cloud.mode=el.dataset.mode;cloud.msg='';cloud.info='';renderAuth();return}
+  else if(act==='stgo'){stImport();return}
   else if(act==='recheck'){cloud.profileErr='';onSession();return}
   else if(act==='signoutnow'){doSignOut();return}
   else if(act==='refreshpeople'){loadPeople();return}
@@ -1276,7 +1519,7 @@ document.addEventListener('click',function(e){
   else if(act==='openacc')openPicker('acc',el.dataset.field);
   else if(act==='closepicker')closePicker();
   else if(act==='gotoimport'){go('more');var ic=$('#importcard');if(ic)ic.scrollIntoView()}
-  else if(act==='imppreview'){impPlan=buildImport($('#imptext').value);renderImportPreview()}
+  else if(act==='imppreview'){stPlan=null;impPlan=buildImport($('#imptext').value);renderImportPreview()}
   else if(act==='impgo'){
     if(!impPlan||!impPlan.ok||!impPlan.ok.length)return;
     impPlan.ok.forEach(function(t){
@@ -1297,10 +1540,20 @@ document.addEventListener('click',function(e){
 });
 document.addEventListener('change',function(e){
   var el=e.target,box=el.closest&&el.closest('[data-acct]');
+  if(stPlan&&el.id==='st-acc'){stPlan.accId=el.value;stMarkDups(stPlan);renderStmt();return}
+  if(stPlan&&el.id==='st-payfrom'){stPlan.payFrom=el.value;stMarkDups(stPlan);renderStmt();return}
+  if(stPlan&&el.id==='st-payon'){stPlan.rows.forEach(function(r){if(r.kind==='payment')r.on=el.checked});renderStmt();return}
+  if(stPlan&&el.dataset&&el.dataset.stoff!==undefined){stPlan.rows[+el.dataset.stoff].on=el.checked;renderStmt();return}
+  if(stPlan&&el.dataset&&el.dataset.stcat!==undefined){
+    var rr=stPlan.rows[+el.dataset.stcat],pc=el.value.split('|'),same=0;
+    rr.cat=pc[0];rr.sub=pc.slice(1).join('|');rr.conf='user';
+    stPlan.rows.forEach(function(o){if(o!==rr&&!o.dup&&o.kind==='purchase'&&rr.kind==='purchase'&&o.key===rr.key&&o.conf!=='user'){o.cat=rr.cat;o.sub=rr.sub;o.conf='user';same++}});
+    renderStmt();if(same)toast('Also changed '+same+' similar '+(same===1?'row':'rows'));return}
   if(box&&el.dataset.f){var a=acct(box.dataset.acct);if(!a)return;
     if(el.dataset.f==='opening'){var n=num(el.value);a.opening=isNaN(n)?0:n}else a[el.dataset.f]=el.value.trim()||a[el.dataset.f];
     save();if(el.dataset.f!=='name')toast('Saved');return}
-  if(el.id==='impfile'&&el.files[0]){var r2=new FileReader();r2.onload=function(){$('#imptext').value=r2.result;impPlan=buildImport(r2.result);renderImportPreview()};r2.readAsText(el.files[0])}
+  if(el.id==='impfile'&&el.files[0]&&(/\.pdf$/i.test(el.files[0].name)||el.files[0].type==='application/pdf')){handleStatementFile(el.files[0]);el.value='';return}
+  if(el.id==='impfile'&&el.files[0]){stPlan=null;var r2=new FileReader();r2.onload=function(){$('#imptext').value=r2.result;impPlan=buildImport(r2.result);renderImportPreview()};r2.readAsText(el.files[0])}
   if(el.id==='imp-acc'&&impPlan&&$('#imptext').value){impPlan=buildImport($('#imptext').value);renderImportPreview()}
   if(el.id==='restorefile'&&el.files[0]){var r=new FileReader();r.onload=function(){$('#restore').value=r.result};r.readAsText(el.files[0])}
 });
