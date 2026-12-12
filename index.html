@@ -16,17 +16,17 @@
 /* Layout: one-column phone app. Hero balance card on top, tabbed views, raised centre "Add" button in a bottom bar.
    Colour: deep teal brand on a cool paper ground; rose = money out, green = money in, blue = transfer. */
 :root{
-  --bg:#F1F5F7; --surface:#FFFFFF; --surface2:#E8EEF2; --ink:#0F2233; --muted:#5C7184; --line:#DCE5EB;
+  --bg:#F1F5F7; --surface:#FFFFFF; --surface2:#E8EEF2; --ink:#0F2233; --ink2:#44586A; --muted:#5C7184; --line:#DCE5EB;
   --brand:#0B6E6E; --brand-ink:#FFFFFF; --income:#12936A; --expense:#D9455F; --transfer:#3A7CC4;
   --hero-a:#0A5663; --hero-b:#1B8878; --shadow:0 1px 2px rgba(15,34,51,.06),0 6px 20px rgba(15,34,51,.06);
   --font:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0C1620; --surface:#14222F; --surface2:#1B2D3C; --ink:#EAF1F6; --muted:#8CA2B3; --line:#243849;
+  --bg:#0C1620; --surface:#14222F; --surface2:#1B2D3C; --ink:#EAF1F6; --ink2:#C3D0DB; --muted:#8CA2B3; --line:#243849;
   --brand:#3CC3B0; --brand-ink:#06201C; --income:#38C99A; --expense:#F0728A; --transfer:#6CAAE8;
   --hero-a:#0D4552; --hero-b:#13645A; --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.25); color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#0C1620; --surface:#14222F; --surface2:#1B2D3C; --ink:#EAF1F6; --muted:#8CA2B3; --line:#243849;
+  --bg:#0C1620; --surface:#14222F; --surface2:#1B2D3C; --ink:#EAF1F6; --ink2:#C3D0DB; --muted:#8CA2B3; --line:#243849;
   --brand:#3CC3B0; --brand-ink:#06201C; --income:#38C99A; --expense:#F0728A; --transfer:#6CAAE8;
   --hero-a:#0D4552; --hero-b:#13645A; --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.25); color-scheme:dark}
 *{box-sizing:border-box}
@@ -143,7 +143,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .dot{width:38px;height:38px;border-radius:12px;flex:0 0 auto;display:grid;place-items:center;color:#fff;font-weight:800;font-size:14px}
 .dot svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tx .m{flex:1;min-width:0}
-.tx .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx .t{font-weight:600;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .s{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .a{font-weight:800;white-space:nowrap}
 .a.exp{color:var(--expense)} .a.inc{color:var(--income)} .a.trf{color:var(--transfer)}
@@ -167,7 +167,7 @@ body.gated>*:not(#gate):not(script):not(style):not(.toast){display:none!importan
 .stmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .sttop{display:flex;gap:8px;align-items:baseline}
 .stdate{font-size:12px;font-weight:800;color:var(--muted);flex:none;min-width:44px}
-.stdesc{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stdesc{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sttop b{flex:none;font-size:13px}
 .sttop b.inc{color:var(--income)}
 .prow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
@@ -1552,7 +1552,7 @@ document.addEventListener('change',function(e){
   if(box&&el.dataset.f){var a=acct(box.dataset.acct);if(!a)return;
     if(el.dataset.f==='opening'){var n=num(el.value);a.opening=isNaN(n)?0:n}else a[el.dataset.f]=el.value.trim()||a[el.dataset.f];
     save();if(el.dataset.f!=='name')toast('Saved');return}
-  if(el.id==='impfile'&&el.files[0]&&(/\.pdf$/i.test(el.files[0].name)||el.files[0].type==='application/pdf')){handleStatementFile(el.files[0]);el.value='';return}
+  if(el.id==='impfile'&&el.files[0]&&(/\.pdf$/i.test(el.files[0].name)||el.files[0].type==='application/pdf')){handleStatementFile(el.files[0]);return}
   if(el.id==='impfile'&&el.files[0]){stPlan=null;var r2=new FileReader();r2.onload=function(){$('#imptext').value=r2.result;impPlan=buildImport(r2.result);renderImportPreview()};r2.readAsText(el.files[0])}
   if(el.id==='imp-acc'&&impPlan&&$('#imptext').value){impPlan=buildImport($('#imptext').value);renderImportPreview()}
   if(el.id==='restorefile'&&el.files[0]){var r=new FileReader();r.onload=function(){$('#restore').value=r.result};r.readAsText(el.files[0])}
@@ -1590,6 +1590,7 @@ document.addEventListener('submit',function(e){
     }).catch(net);
   }
 });
+$('#impfile').addEventListener('click',function(){this.value=''});
 $('#form').addEventListener('submit',submitForm);
 $('#f-del').addEventListener('click',function(){
   var b=this;b.dataset.confirm='Tap again to delete';
