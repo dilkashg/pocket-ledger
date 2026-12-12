@@ -1,3 +1,6 @@
+<!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pocket Ledger</title>
@@ -148,6 +151,14 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .banner{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--surface);border:1px dashed var(--line);border-radius:16px;padding:12px 14px;font-size:13px}
 .banner button{white-space:nowrap}
 .banner.warn{border-style:solid;border-color:var(--expense)}
+body.gated>*:not(#gate):not(script):not(style):not(.toast){display:none!important}
+#gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--bg)}
+#gate[hidden]{display:none}
+.gatebox{width:100%;max-width:400px}
+.gatebox h1{font-size:28px;margin:0 0 4px;text-align:center}
+.gatebox>p{text-align:center;margin:0 0 18px}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.prow b{word-break:break-all}
 .cloud-st{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 12px}
 .cloud-st i{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
 .cloud-st.ok i{background:var(--income)}
@@ -241,6 +252,8 @@ textarea.in{min-height:96px;resize:vertical;font-size:12px;font-family:ui-monosp
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:700;font-size:13.5px;z-index:30;box-shadow:var(--shadow);max-width:90vw}
 @media (prefers-reduced-motion:no-preference){.view{animation:in .18s ease-out}@keyframes in{from{opacity:.4;transform:translateY(4px)}to{opacity:1;transform:none}}}
 </style>
+</head>
+<body>
 
 <div class="wrap">
   <header class="top">
@@ -306,6 +319,7 @@ textarea.in{min-height:96px;resize:vertical;font-size:12px;font-family:ui-monosp
   <section class="view" id="v-more" hidden>
     <h2>Accounts &amp; categories</h2>
     <div class="card" id="cloudcard"></div>
+    <div class="card" id="admincard" hidden></div>
     <div class="card"><div class="card-h"><h3>Accounts</h3><button class="link" data-act="addacct">+ Add account</button></div>
       <p class="muted small" style="margin:0 0 4px">Opening balance is what the account held before your first entry. For a credit card, enter what you owe as a negative number.</p>
       <div id="acctlist"></div></div>
@@ -480,7 +494,7 @@ function migrateCategories(d){ // v2: simpler category list (run once per saved 
 }
 function load(){
   try{var s=localStorage.getItem(KEY);if(s){var d=JSON.parse(s);if(d&&d.accounts&&d.categories&&d.txns){migrate(d);migrateCategories(d);return d}}}catch(e){}
-  var d0=seedSamples(defaults());d0.v=1;migrateCategories(d0);return d0;
+  var d0=defaults();d0.v=1;migrateCategories(d0);return d0;
 }
 var db=load();
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Could not save in this browser')}}
@@ -493,13 +507,13 @@ var SYNC_KEY='pocket-ledger-sync';
 var meta=(function(){try{return JSON.parse(localStorage.getItem(SYNC_KEY))||{}}catch(e){return {}}})(); // {uid,rev,dirty}
 function saveMeta(){try{localStorage.setItem(SYNC_KEY,JSON.stringify(meta))}catch(e){}}
 var CFG=window.PL_CONFIG||{};
-var cloud={on:!!(CFG.url&&CFG.key&&window.supabase),client:null,session:null,status:'idle',msg:'',info:'',mode:'signin',email:'',last:null};
+var cloud={on:!!(CFG.url&&CFG.key&&window.supabase),client:null,session:null,status:'idle',msg:'',info:'',mode:'signin',email:'',last:null,ready:false,profile:null,profileErr:'',people:[]};
 var edits=0,pushT=null,syncing=false,syncAgain=false;
 function save(){
   persist();edits++;
   if(cloud.on){meta.dirty=true;saveMeta();schedulePush()}
 }
-function freshDb(){var d0=seedSamples(defaults());d0.v=1;migrateCategories(d0);return d0}
+function freshDb(){var d0=defaults();d0.v=1;migrateCategories(d0);return d0}
 function hasReal(d){return d.txns.some(function(t){return !t.sample})}
 function setStatus(st,msg){
   cloud.status=st;cloud.msg=msg||'';
@@ -522,6 +536,7 @@ async function fetchRow(uid){
 }
 async function sync(){
   if(!cloud.on||!cloud.client||!cloud.session||cloud.status==='conflict')return;
+  if(!cloud.profile||cloud.profile.status!=='approved')return;
   if(syncing){syncAgain=true;return}
   syncing=true;clearTimeout(pushT);setStatus('syncing');
   try{
@@ -558,11 +573,16 @@ async function sync(){
 }
 async function doSignOut(){
   for(var n=0;n<25&&syncing;n++)await new Promise(function(r){setTimeout(r,200)});
+  if(!cloud.profile||cloud.profile.status!=='approved'){ // pending/declined: nothing is synced, so keep this device's entries
+    try{await cloud.client.auth.signOut()}catch(e){}
+    cloud.mode='signin';cloud.msg='';cloud.info='';
+    onSignedOut();toast('Signed out. Your entries stay on this device.');return;
+  }
   if(meta.dirty||cloud.status==='conflict'){await sync();for(var m=0;m<25&&syncing;m++)await new Promise(function(r){setTimeout(r,200)})}
   if(meta.dirty||cloud.status==='conflict'){toast('Not signed out: some changes are not synced yet');return}
   try{await cloud.client.auth.signOut()}catch(e){}
-  db=freshDb();persist();meta={};saveMeta();cloud.mode='signin';cloud.msg='';cloud.info='';
-  render();toast('Signed out');
+  db=freshDb();persist();meta={};saveMeta();cloud.mode='signin';cloud.msg='';cloud.info='';cloud.profile=null;cloud.people=[];
+  onSignedOut();render();toast('Signed out');
 }
 async function resolveConflict(choice){
   if(!cloud.session)return;
@@ -573,12 +593,8 @@ async function resolveConflict(choice){
     else{meta.rev=row.rev;meta.dirty=true;saveMeta();cloud.status='idle';await sync();toast('Cloud replaced with this device')}
   }catch(e){setStatus('error',String((e&&e.message)||e))}
 }
-function renderCloud(){
-  var c=$('#cloudcard');if(!c)return;
-  var h='<div class="card-h"><h3>Cloud sync</h3></div>';
-  if(!cloud.on){
-    h+='<p class="muted small" style="margin:0">Cloud sync is not set up yet. Your data is saved only in this browser.</p>';
-  }else if(!cloud.session){
+function authHtml(){
+  var h='';
     var md=cloud.mode||'signin',em=esc(cloud.email||'');
     var emailF='<div class="field" style="margin-bottom:10px"><label for="lg-email">Email</label><input class="in" id="lg-email" type="email" autocomplete="username" inputmode="email" value="'+em+'" required></div>';
     var pwF=function(auto,label){return '<div class="field" style="margin-bottom:12px"><label for="lg-pw">'+label+'</label><input class="in" id="lg-pw" type="password" autocomplete="'+auto+'" minlength="'+(md==='signin'?1:8)+'" required></div>'};
@@ -592,14 +608,34 @@ function renderCloud(){
         +'<form id="forgotform">'+emailF+'<button class="btn" type="submit">Send reset link</button></form>'+msg
         +'<p class="small" style="margin:12px 0 0"><button class="link" data-act="authmode" data-mode="signin">Back to sign in</button></p>';
     }else{
-      h+='<p class="muted small" style="margin:0 0 12px">Sign in to save your data to your private cloud account and use it on every device.</p>'
+      h+='<p class="muted small" style="margin:0 0 12px">You can use Pocket Ledger without an account. Your data then stays on this device only. Sign in to back it up to your private cloud account and use it on every device.</p>'
         +'<form id="loginform" autocomplete="on">'+emailF+pwF('current-password','Password')+'<button class="btn" type="submit">Sign in</button></form>'+msg
         +'<p class="small" style="margin:12px 0 0;display:flex;gap:16px;flex-wrap:wrap"><button class="link" data-act="authmode" data-mode="signup">Create account</button><button class="link" data-act="authmode" data-mode="forgot">Forgot password?</button></p>';
     }
-  }else if(cloud.mode==='recovery'){
+  return h;
+}
+function recoveryHtml(){
+  var h='';
     h+='<p class="muted small" style="margin:0 0 12px">Choose a new password for '+esc(cloud.session.user.email||'your account')+'.</p>'
       +'<form id="recoveryform"><div class="field" style="margin-bottom:12px"><label for="lg-pw">New password (at least 8 characters)</label><input class="in" id="lg-pw" type="password" autocomplete="new-password" minlength="8" required></div><button class="btn" type="submit">Save password</button></form>'
       +(cloud.msg?'<p class="small" style="color:var(--expense);margin:10px 0 0">'+esc(cloud.msg)+'</p>':'');
+  return h;
+}
+function renderCloud(){
+  var c=$('#cloudcard');if(!c)return;
+  var h='<div class="card-h"><h3>Cloud sync</h3></div>';
+  if(!cloud.on){
+    h+='<p class="muted small" style="margin:0">Cloud sync is not set up yet. Your data is saved only in this browser.</p>';
+  }else if(!cloud.session){
+    h+=authHtml();
+  }else if(cloud.mode==='recovery'){
+    h+=recoveryHtml();
+  }else if(!cloud.profile){
+    h+=cloud.profileErr?'<p class="small" style="margin:0 0 12px">'+esc(cloud.profileErr)+'</p><div class="inline"><button class="btn sm" data-act="recheck">Try again</button><button class="btn sm ghost" data-act="signoutnow">Sign out</button></div>':'<p class="muted small" style="margin:0">Checking your account…</p>';
+  }else if(cloud.profile.status==='pending'){
+    h+=pendingHtml();
+  }else if(cloud.profile.status==='blocked'){
+    h+=blockedHtml();
   }else{
     var st=cloud.status,cls=st==='ok'?'ok':(st==='syncing'?'busy':(st==='idle'?'':'bad'));
     var txt=st==='ok'?('Synced'+(cloud.last?' at '+cloud.last.toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit'}):'')):st==='syncing'?'Syncing…':st==='offline'?'Offline':st==='conflict'?'Needs your decision':st==='error'?'Sync problem':'Waiting';
@@ -611,9 +647,95 @@ function renderCloud(){
   }
   c.innerHTML=h;
 }
+
+function pendingHtml(){
+  return '<h3 style="margin:0 0 8px">Waiting for approval</h3><p class="muted small" style="margin:0 0 14px">Your account <b>'+esc(cloud.session.user.email||'')+'</b> has been created. Until the owner approves it, the app keeps working and saves on this device only. Cloud backup starts after approval.</p>'
+    +'<div class="inline"><button class="btn sm" data-act="recheck">Check again</button><button class="btn sm ghost" data-act="signoutnow">Sign out</button></div>';
+}
+function blockedHtml(){
+  return '<h3 style="margin:0 0 8px">Access not granted</h3><p class="muted small" style="margin:0 0 14px">This account has not been approved for Pocket Ledger.</p><button class="btn sm ghost" data-act="signoutnow">Sign out</button>';
+}
+function renderGate(){var g=$('#gate');if(g){g.hidden=true;g.innerHTML=''}document.body.classList.remove('gated')}
+function renderAuth(){renderCloud()}
+async function loadProfile(){
+  var uid=cloud.session.user.id;
+  var r=await cloud.client.from('profiles').select('status,is_admin').eq('user_id',uid).maybeSingle();
+  if(r.error){
+    if(/does not exist|schema cache|PGRST205|42P01/i.test(JSON.stringify(r.error))){cloud.profile={status:'approved',is_admin:false};return} // approval system not installed yet
+    throw r.error;
+  }
+  cloud.profile=r.data||{status:'pending',is_admin:false};
+  meta.prof={uid:uid,status:cloud.profile.status,is_admin:!!cloud.profile.is_admin};saveMeta();
+}
+function claimDevice(uid){ // local entries belong to whoever signed in first; a different person never inherits them
+  if(meta.uid&&meta.uid!==uid){
+    try{localStorage.setItem(KEY+'-before-cloud',JSON.stringify(db))}catch(e){}
+    db=freshDb();persist();meta={uid:uid,dirty:true};render();
+  }else if(!meta.uid){meta.uid=uid}
+  saveMeta();
+}
+var sessBusy=false,sessAgain=false;
+async function onSession(){
+  if(sessBusy){sessAgain=true;return}
+  sessBusy=true;
+  claimDevice(cloud.session.user.id);
+  var before=cloud.profile&&cloud.profile.status;
+  try{await loadProfile();cloud.profileErr=''}
+  catch(e){
+    var pc=(meta.prof&&cloud.session&&meta.prof.uid===cloud.session.user.id)?meta.prof:null;
+    if(pc){cloud.profile={status:pc.status,is_admin:pc.is_admin}}
+    else if(!cloud.profile){cloud.profileErr='Could not reach the cloud. Check your connection and try again.'}
+  }
+  var now=cloud.profile&&cloud.profile.status;
+  if(before!==now)render();else if(state.view==='more')renderCloud();
+  if(now==='approved'){
+    sync();
+    if(cloud.profile.is_admin)loadPeople();
+  }
+  sessBusy=false;
+  if(sessAgain){sessAgain=false;setTimeout(onSession,0)}
+}
+function onSignedOut(){
+  cloud.ready=true;cloud.profile=null;cloud.people=[];cloud.profileErr='';
+  setStatus('idle');renderAdmin();render();
+}
+async function loadPeople(){
+  if(!cloud.profile||!cloud.profile.is_admin)return;
+  var r=await cloud.client.from('profiles').select('user_id,email,status,is_admin,created_at').order('created_at',{ascending:false});
+  if(!r.error){cloud.people=r.data||[]}
+  renderAdmin();if(state.view==='home')renderHome();
+}
+async function setPerson(id,status){
+  var r=await cloud.client.from('profiles').update({status:status}).eq('user_id',id).select('status');
+  if(r.error||!r.data||!r.data.length){toast('Could not change access');return}
+  toast(status==='approved'?'Approved':'Access removed');
+  await loadPeople();
+}
+function pendingCount(){
+  if(!cloud.profile||!cloud.profile.is_admin)return 0;
+  var me=cloud.session&&cloud.session.user.id;
+  return cloud.people.filter(function(p){return p.status==='pending'&&p.user_id!==me}).length;
+}
+function renderAdmin(){
+  var c=$('#admincard');if(!c)return;
+  if(!cloud.session||!cloud.profile||!cloud.profile.is_admin){c.hidden=true;c.innerHTML='';return}
+  var me=cloud.session.user.id,o=cloud.people.filter(function(p){return p.user_id!==me});
+  var row=function(p,btns){return '<div class="prow"><div style="min-width:0"><b>'+esc(p.email||'(no email)')+'</b><div class="muted small">'+new Date(p.created_at).toLocaleDateString('en-CA',{month:'short',day:'numeric',year:'numeric'})+'</div></div><div class="inline">'+btns+'</div></div>'};
+  var pend=o.filter(function(p){return p.status==='pending'}),appr=o.filter(function(p){return p.status==='approved'}),blk=o.filter(function(p){return p.status==='blocked'});
+  var h='<div class="card-h"><h3>Access requests</h3><button class="link" data-act="refreshpeople">Refresh</button></div>';
+  if(!o.length)h+='<p class="muted small" style="margin:0">No one else has signed up yet.</p>';
+  if(pend.length)h+='<div class="lab" style="margin:4px 0 0">Waiting for approval ('+pend.length+')</div>'+pend.map(function(p){return row(p,'<button class="btn sm" data-act="approve" data-uid="'+p.user_id+'">Approve</button><button class="btn sm danger" data-act="decline" data-uid="'+p.user_id+'" data-confirm="Tap again to decline">Decline</button>')}).join('');
+  if(appr.length)h+='<div class="lab" style="margin:14px 0 0">Approved</div>'+appr.map(function(p){return row(p,'<button class="btn sm danger" data-act="revoke" data-uid="'+p.user_id+'" data-confirm="Tap again to remove">Remove</button>')}).join('');
+  if(blk.length)h+='<div class="lab" style="margin:14px 0 0">Declined or removed</div>'+blk.map(function(p){return row(p,'<button class="btn sm ghost" data-act="restore" data-uid="'+p.user_id+'">Approve</button>')}).join('');
+  c.innerHTML=h;c.hidden=false;
+}
 function cloudBanner(){
   if(!cloud.on)return '';
-  if(!cloud.session)return '<div class="banner warn"><span>Not signed in. Your data is not backed up to the cloud yet.</span><button class="link" data-view="more">Sign in</button></div>';
+  if(cloud.ready&&!cloud.session)return '<div class="banner"><span>Saved on this device only. Sign in to back up and sync.</span><button class="link" data-view="more">Sign in</button></div>';
+  if(cloud.profile&&cloud.profile.status==='pending')return '<div class="banner warn"><span>Waiting for approval. Saved on this device only until then.</span><button class="link" data-view="more">Details</button></div>';
+  if(cloud.profile&&cloud.profile.status==='blocked')return '<div class="banner warn"><span>This account is not approved. Saved on this device only.</span><button class="link" data-view="more">Details</button></div>';
+  var pc=pendingCount();
+  if(pc)return '<div class="banner warn"><span>'+pc+(pc===1?' person is':' people are')+' waiting for your approval.</span><button class="link" data-view="more">Review</button></div>';
   if(cloud.status==='conflict')return '<div class="banner warn"><span>Cloud and this device differ. Choose which to keep.</span><button class="link" data-view="more">Review</button></div>';
   if(cloud.status==='error')return '<div class="banner warn"><span>Cloud sync problem. Your data is safe on this device.</span><button class="link" data-view="more">Details</button></div>';
   return '';
@@ -623,18 +745,19 @@ async function initCloud(){
   try{
     cloud.client=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     var hh=location.hash||'';
-    if(/error_description=/.test(hh)){var md=hh.match(/error_description=([^&]*)/);cloud.msg=decodeURIComponent((md&&md[1]||'').replace(/\+/g,' '))||'That link did not work.';if(/expired|invalid/i.test(cloud.msg))cloud.msg='That link has expired or was already used. Request a new one.';state.view='more';setTimeout(function(){go('more')},0)}
+    if(/error_description=/.test(hh)){var md=hh.match(/error_description=([^&]*)/);cloud.msg=decodeURIComponent((md&&md[1]||'').replace(/\+/g,' '))||'That link did not work.';if(/expired|invalid/i.test(cloud.msg))cloud.msg='That link has expired or was already used. Request a new one.';setTimeout(function(){go('more')},0)}
     cloud.client.auth.onAuthStateChange(function(ev,s){
       cloud.session=s;
-      if(ev==='PASSWORD_RECOVERY'){cloud.mode='recovery';setTimeout(function(){go('more')},0)}
-      setTimeout(function(){if(s)sync();else{setStatus('idle');if(state.view==='more')renderCloud();if(state.view==='home')renderHome()}},0);
+      if(ev==='PASSWORD_RECOVERY')cloud.mode='recovery';
+      setTimeout(function(){if(s){cloud.ready=true;if(cloud.mode==='recovery')go('more');onSession()}else onSignedOut()},0);
     });
     var r=await cloud.client.auth.getSession();
-    cloud.session=r.data.session;
-    if(cloud.session)sync();else{if(state.view==='more')renderCloud();if(state.view==='home')renderHome()}
-  }catch(e){cloud.on=false}
-  window.addEventListener('online',function(){sync()});
-  document.addEventListener('visibilitychange',function(){if(!document.hidden)sync()});
+    cloud.session=r.data.session;cloud.ready=true;
+    if(cloud.session)await onSession();else onSignedOut();
+  }catch(e){cloud.on=false;render()}
+  var recheck=function(){if(cloud.on&&cloud.session)onSession()};
+  window.addEventListener('online',recheck);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)recheck()});
 }
 
 var state={view:'home',cur:'CAD',ovMode:'month',ovMonth:mkey(new Date()),ovYear:new Date().getFullYear(),actMonth:mkey(new Date()),q:'',editing:null,openCat:{}};
@@ -998,7 +1121,7 @@ function submitForm(e){
 
 /* ---------- MORE (settings) ---------- */
 function renderMore(){
-  renderCloud();
+  renderCloud();renderAdmin();
   var ia=$('#imp-acc'),prev=ia.value;ia.innerHTML=accOpts(prev&&acct(prev)?prev:(db.accounts[0]||{}).id);renderUndo();
   $('#acctlist').innerHTML=db.accounts.map(function(a){
     return '<div class="acctedit" data-acct="'+a.id+'"><div class="inline"><input class="in sm" data-f="name" value="'+esc(a.name)+'" aria-label="Account name"><button class="btn sm danger" data-act="delacct" data-confirm="Tap again to delete">Delete</button></div>'
@@ -1117,7 +1240,12 @@ document.addEventListener('click',function(e){
   var box=el.closest('[data-acct]'),cd=el.closest('details.cd');
   if(act==='syncnow'){if(cloud.status==='error'||cloud.status==='offline')cloud.status='idle';sync();return}
   else if(act==='signout'){confirmBtn(el,doSignOut);return}
-  else if(act==='authmode'){cloud.mode=el.dataset.mode;cloud.msg='';cloud.info='';renderCloud();return}
+  else if(act==='authmode'){cloud.mode=el.dataset.mode;cloud.msg='';cloud.info='';renderAuth();return}
+  else if(act==='recheck'){cloud.profileErr='';onSession();return}
+  else if(act==='signoutnow'){doSignOut();return}
+  else if(act==='refreshpeople'){loadPeople();return}
+  else if(act==='approve'||act==='restore'){setPerson(el.dataset.uid,'approved');return}
+  else if(act==='decline'||act==='revoke'){confirmBtn(el,function(){setPerson(el.dataset.uid,'blocked')});return}
   else if(act==='usecloud'){resolveConflict('cloud');return}
   else if(act==='usedevice'){confirmBtn(el,function(){resolveConflict('device')});return}
   if(act==='clearsamples'){db.txns=db.txns.filter(function(t){return !t.sample});save();toast('Sample entries cleared');render()}
@@ -1173,28 +1301,28 @@ document.addEventListener('submit',function(e){
   e.preventDefault();
   var emEl=$('#lg-email'),pwEl=$('#lg-pw'),em=emEl?emEl.value.trim():'',pw=pwEl?pwEl.value:'';
   cloud.msg='';cloud.info='';if(emEl)cloud.email=em;
-  var net=function(){cloud.msg='Could not reach the cloud. Check your connection.';renderCloud()};
+  var net=function(){cloud.msg='Could not reach the cloud. Check your connection.';renderAuth()};
   var back=location.origin+location.pathname;
   if(id==='loginform'){
     cloud.client.auth.signInWithPassword({email:em,password:pw}).then(function(r){
-      if(r.error){cloud.msg=/invalid login/i.test(r.error.message)?'Wrong email or password.':(/not confirmed/i.test(r.error.message)?'Please confirm your email first. Check your inbox for the link.':r.error.message);renderCloud()}
+      if(r.error){cloud.msg=/invalid login/i.test(r.error.message)?'Wrong email or password.':(/not confirmed/i.test(r.error.message)?'Please confirm your email first. Check your inbox for the link.':r.error.message);renderAuth()}
     }).catch(net);
   }else if(id==='signupform'){
     cloud.client.auth.signUp({email:em,password:pw,options:{emailRedirectTo:back}}).then(function(r){
-      if(r.error){cloud.msg=r.error.message;renderCloud();return}
+      if(r.error){cloud.msg=r.error.message;renderAuth();return}
       if(r.data&&r.data.session)return; // signed in straight away
-      if(r.data&&r.data.user&&r.data.user.identities&&r.data.user.identities.length===0){cloud.msg='That email already has an account. Try signing in or reset the password.';renderCloud();return}
-      cloud.mode='signin';cloud.info='Almost done. We sent a confirmation link to '+em+'. Open it, then come back here and sign in.';renderCloud();
+      if(r.data&&r.data.user&&r.data.user.identities&&r.data.user.identities.length===0){cloud.msg='That email already has an account. Try signing in or reset the password.';renderAuth();return}
+      cloud.mode='signin';cloud.info='Almost done. We sent a confirmation link to '+em+'. Open it, then come back here and sign in.';renderAuth();
     }).catch(net);
   }else if(id==='forgotform'){
     cloud.client.auth.resetPasswordForEmail(em,{redirectTo:back}).then(function(r){
-      if(r.error){cloud.msg=r.error.message;renderCloud();return}
-      cloud.mode='signin';cloud.info='If that email has an account, a reset link is on its way. Open it on this device.';renderCloud();
+      if(r.error){cloud.msg=r.error.message;renderAuth();return}
+      cloud.mode='signin';cloud.info='If that email has an account, a reset link is on its way. Open it on this device.';renderAuth();
     }).catch(net);
   }else{
     cloud.client.auth.updateUser({password:pw}).then(function(r){
-      if(r.error){cloud.msg=r.error.message;renderCloud();return}
-      cloud.mode='signin';cloud.msg='';toast('Password updated');renderCloud();
+      if(r.error){cloud.msg=r.error.message;renderAuth();return}
+      cloud.mode='signin';cloud.msg='';toast('Password updated');renderAuth();
     }).catch(net);
   }
 });
@@ -1204,6 +1332,8 @@ $('#f-del').addEventListener('click',function(){
   confirmBtn(b,function(){db.txns=db.txns.filter(function(t){return t.id!==state.editing});save();state.editing=null;toast('Deleted');go('home')})});
 $('#f-cancel').addEventListener('click',function(){state.editing=null;go('home')});
 
-resetForm();render();initCloud();
+renderGate();resetForm();render();initCloud();
 })();
 </script>
+</body>
+</html>
