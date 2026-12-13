@@ -60,6 +60,12 @@ Open the live address in Safari. Optional: More -> Cloud sync -> sign in. To ins
 
 ## Using it
 
+**Where things are (More tab):** the More tab is a small menu with two pages.
+- **Accounts & categories:** account names, types, currencies and opening balances; one shared list of categories and subcategories.
+- **Sync, import & backup:** sign in / create account, access requests (admin), import (CIBC PDF or CSV), backup and restore.
+
+**Categories:** there is one list. A category can be used for an expense, income or a refund (for example Shopping holds both a purchase and its refund). When adding an entry, income-style categories (Salary, Interest & Dividends, Refunds, Gifts Received, Miscellaneous) are shown first for Income and last for Expense. Older backups with separate expense/income lists are merged automatically when loaded.
+
 **Guests (no account):** everything works; entries are saved only in that browser. Browsers can clear this storage (Safari may after about a week without use unless the app is on the Home Screen), so use **More -> Backup & restore** or sign in.
 
 **Signed-in people:** entries are saved on the device first, then synced to the cloud a moment later. Offline changes sync when the connection returns. The same login on another device shows the same data.

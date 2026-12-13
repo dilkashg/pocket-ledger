@@ -157,6 +157,13 @@ body.gated>*:not(#gate):not(script):not(style):not(.toast){display:none!importan
 .gatebox{width:100%;max-width:400px}
 .gatebox h1{font-size:28px;margin:0 0 4px;text-align:center}
 .gatebox>p{text-align:center;margin:0 0 18px}
+.hubrow{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px}
+.hubic{width:42px;height:42px;border-radius:14px;background:var(--surface2);color:var(--brand);display:grid;place-items:center;flex:none}
+.hubic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hubt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.hubrow .chev2{color:var(--muted);font-size:24px;line-height:1}
+.subhead{display:flex;align-items:center;gap:12px}
+.subhead h2{flex:1;margin:0}
 .stmthead b{font-size:15px}
 .chkrow{display:flex;gap:10px;align-items:flex-start;font-size:13px;margin:0}
 .chkrow input,.strow>input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:var(--brand)}
@@ -328,16 +335,27 @@ textarea.in{min-height:96px;resize:vertical;font-size:12px;font-family:ui-monosp
     <div id="ovbody" style="display:flex;flex-direction:column;gap:14px"></div>
   </section>
 
-  <!-- MORE -->
+  <!-- MORE (menu) -->
   <section class="view" id="v-more" hidden>
-    <h2>Accounts &amp; categories</h2>
-    <div class="card" id="cloudcard"></div>
-    <div class="card" id="admincard" hidden></div>
+    <h2>More</h2>
+    <button class="card hubrow" data-view="accounts"><span class="hubic"><svg viewBox="0 0 24 24"><path d="M3 7h18v12H3z"/><path d="M3 7l2-3h14l2 3"/><path d="M16 13h2"/></svg></span><span class="hubt"><b>Accounts &amp; categories</b><span class="muted small">Account names, opening balances, categories and subcategories</span></span><span class="chev2">›</span></button>
+    <button class="card hubrow" data-view="data"><span class="hubic"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 3.5 3.5 0 0 1 17.5 18z"/></svg></span><span class="hubt"><b>Sync, import &amp; backup</b><span class="muted small" id="hubdatasub">Sign in, import statements, backup and restore</span></span><span class="chev2">›</span></button>
+  </section>
+
+  <!-- ACCOUNTS & CATEGORIES -->
+  <section class="view" id="v-accounts" hidden>
+    <div class="subhead"><button class="link" data-view="more">‹ More</button><h2>Accounts &amp; categories</h2></div>
     <div class="card"><div class="card-h"><h3>Accounts</h3><button class="link" data-act="addacct">+ Add account</button></div>
       <p class="muted small" style="margin:0 0 4px">Opening balance is what the account held before your first entry. For a credit card, enter what you owe as a negative number.</p>
       <div id="acctlist"></div></div>
-    <div class="card"><div class="card-h"><h3>Expense categories</h3></div><div id="cat-expense"></div></div>
-    <div class="card"><div class="card-h"><h3>Income categories</h3></div><div id="cat-income"></div></div>
+    <div class="card"><div class="card-h"><h3>Categories</h3></div><p class="muted small" style="margin:0 0 8px">One list for everything. Use a category for an expense, income or a refund: Shopping can hold both a purchase and its refund.</p><div id="cat-expense"></div></div>
+  </section>
+
+  <!-- SYNC, IMPORT & BACKUP -->
+  <section class="view" id="v-data" hidden>
+    <div class="subhead"><button class="link" data-view="more">‹ More</button><h2>Sync, import &amp; backup</h2></div>
+    <div class="card" id="cloudcard"></div>
+    <div class="card" id="admincard" hidden></div>
     <div class="card" id="importcard"><div class="card-h"><h3>Import transactions</h3></div>
       <p class="small" style="margin:0 0 12px"><b>CIBC credit card statement (PDF):</b> just choose the PDF below. The app reads it on your device (nothing is uploaded), sorts the transactions into categories, checks the total against the statement, and shows a preview. Fix any category and the app remembers it next time.</p>
       <p class="muted small" style="margin:0 0 12px"><b>CSV file:</b> Choose a CSV file or paste its text. Columns: <b>date</b> (YYYY-MM-DD), <b>type</b> (expense, income or transfer), <b>amount</b>, <b>category</b>, <b>subcategory</b>, <b>account</b>, <b>to_account</b>, <b>description</b>. Commas or semicolons both work. Nothing is added until you review the preview and tap Import.</p>
@@ -425,7 +443,7 @@ function defaults(){
         'Health':['Pharmacy','Doctor & dental','Fitness'],
         'Entertainment':['Movies & events','Games','Hobbies'],
         'Travel':['Flights','Stays','Local trips'],
-        'Family & Remittance':['Money sent home','Gifts for family'],
+        'Family & Remittance':['Money sent home','Gifts for family','Tuition & hostel fee'],
         'Education':['Courses','Books'],
         'Personal Care':[],
         'Fees & Interest':['Bank fees','Card interest'],
@@ -486,7 +504,23 @@ function migrate(d){ // ICICI chequing is a Canadian account: CAD, not INR
     }
   });
 }
-function migrateCategories(d){ // v2: simpler category list (run once per saved copy)
+var INCOME_CATS=['Salary','Interest & Dividends','Refunds','Gifts Received','Miscellaneous'];
+function unifyCats(d){ // one shared category list: expenses, income and refunds all use the same categories
+  var ex=d.categories.expense||{},inc=d.categories.income||{},m={};
+  Object.keys(ex).forEach(function(c){m[c]=(ex[c]||[]).slice()});
+  Object.keys(inc).forEach(function(c){if(!m[c])m[c]=[];(inc[c]||[]).forEach(function(x){if(m[c].indexOf(x)<0)m[c].push(x)})});
+  d.categories.expense=m;d.categories.income=m; // the same list under both names, so older code and backups keep working
+}
+function migrateCategories(d){
+  if((d.v||0)<2)migrateCategoriesV2(d);
+  if((d.v||0)<3){ // v3: add Tuition & hostel fee, merge expense and income categories
+    var f=d.categories.expense['Family & Remittance'];
+    if(f&&f.indexOf('Tuition & hostel fee')<0)f.push('Tuition & hostel fee');
+    d.v=3;
+  }
+  unifyCats(d);
+}
+function migrateCategoriesV2(d){ // v2: simpler category list (run once per saved copy)
   if((d.v||0)>=2)return;
   var ex=d.categories.expense,inc=d.categories.income;
   var clearEx=['Groceries','Subscriptions','Phone Bill','Personal Care','Other'],clearInc=['Salary','Refunds','Gifts Received'];
@@ -540,7 +574,8 @@ function hasReal(d){return d.txns.some(function(t){return !t.sample})}
 function setStatus(st,msg){
   cloud.status=st;cloud.msg=msg||'';
   if(st==='ok')cloud.last=new Date();
-  if(state.view==='more')renderCloud();
+  if(state.view==='data')renderCloud();
+  if(state.view==='more')renderMoreHub();
   if(state.view==='home')renderHome();
 }
 function schedulePush(){if(!cloud.session)return;clearTimeout(pushT);pushT=setTimeout(sync,1200)}
@@ -712,7 +747,7 @@ async function onSession(){
     else if(!cloud.profile){cloud.profileErr='Could not reach the cloud. Check your connection and try again.'}
   }
   var now=cloud.profile&&cloud.profile.status;
-  if(before!==now)render();else if(state.view==='more')renderCloud();
+  if(before!==now)render();else if(state.view==='data')renderCloud();else if(state.view==='more')renderMoreHub();
   if(now==='approved'){
     sync();
     if(cloud.profile.is_admin)loadPeople();
@@ -756,13 +791,13 @@ function renderAdmin(){
 }
 function cloudBanner(){
   if(!cloud.on)return '';
-  if(cloud.ready&&!cloud.session)return '<div class="banner"><span>Saved on this device only. Sign in to back up and sync.</span><button class="link" data-view="more">Sign in</button></div>';
-  if(cloud.profile&&cloud.profile.status==='pending')return '<div class="banner warn"><span>Waiting for approval. Saved on this device only until then.</span><button class="link" data-view="more">Details</button></div>';
-  if(cloud.profile&&cloud.profile.status==='blocked')return '<div class="banner warn"><span>This account is not approved. Saved on this device only.</span><button class="link" data-view="more">Details</button></div>';
+  if(cloud.ready&&!cloud.session)return '<div class="banner"><span>Saved on this device only. Sign in to back up and sync.</span><button class="link" data-view="data">Sign in</button></div>';
+  if(cloud.profile&&cloud.profile.status==='pending')return '<div class="banner warn"><span>Waiting for approval. Saved on this device only until then.</span><button class="link" data-view="data">Details</button></div>';
+  if(cloud.profile&&cloud.profile.status==='blocked')return '<div class="banner warn"><span>This account is not approved. Saved on this device only.</span><button class="link" data-view="data">Details</button></div>';
   var pc=pendingCount();
-  if(pc)return '<div class="banner warn"><span>'+pc+(pc===1?' person is':' people are')+' waiting for your approval.</span><button class="link" data-view="more">Review</button></div>';
-  if(cloud.status==='conflict')return '<div class="banner warn"><span>Cloud and this device differ. Choose which to keep.</span><button class="link" data-view="more">Review</button></div>';
-  if(cloud.status==='error')return '<div class="banner warn"><span>Cloud sync problem. Your data is safe on this device.</span><button class="link" data-view="more">Details</button></div>';
+  if(pc)return '<div class="banner warn"><span>'+pc+(pc===1?' person is':' people are')+' waiting for your approval.</span><button class="link" data-view="data">Review</button></div>';
+  if(cloud.status==='conflict')return '<div class="banner warn"><span>Cloud and this device differ. Choose which to keep.</span><button class="link" data-view="data">Review</button></div>';
+  if(cloud.status==='error')return '<div class="banner warn"><span>Cloud sync problem. Your data is safe on this device.</span><button class="link" data-view="data">Details</button></div>';
   return '';
 }
 async function initCloud(){
@@ -770,11 +805,11 @@ async function initCloud(){
   try{
     cloud.client=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     var hh=location.hash||'';
-    if(/error_description=/.test(hh)){var md=hh.match(/error_description=([^&]*)/);cloud.msg=decodeURIComponent((md&&md[1]||'').replace(/\+/g,' '))||'That link did not work.';if(/expired|invalid/i.test(cloud.msg))cloud.msg='That link has expired or was already used. Request a new one.';setTimeout(function(){go('more')},0)}
+    if(/error_description=/.test(hh)){var md=hh.match(/error_description=([^&]*)/);cloud.msg=decodeURIComponent((md&&md[1]||'').replace(/\+/g,' '))||'That link did not work.';if(/expired|invalid/i.test(cloud.msg))cloud.msg='That link has expired or was already used. Request a new one.';setTimeout(function(){go('data')},0)}
     cloud.client.auth.onAuthStateChange(function(ev,s){
       cloud.session=s;
       if(ev==='PASSWORD_RECOVERY')cloud.mode='recovery';
-      setTimeout(function(){if(s){cloud.ready=true;if(cloud.mode==='recovery')go('more');onSession()}else onSignedOut()},0);
+      setTimeout(function(){if(s){cloud.ready=true;if(cloud.mode==='recovery')go('data');onSession()}else onSignedOut()},0);
     });
     var r=await cloud.client.auth.getSession();
     cloud.session=r.data.session;cloud.ready=true;
@@ -821,7 +856,7 @@ function catTotals(filter){
 function go(view){
   state.view=view;
   $$('.view').forEach(function(v){v.hidden=v.id!=='v-'+view});
-  $$('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.view===view)});
+  $$('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.view===view||(t.dataset.view==='more'&&(view==='accounts'||view==='data')))});
   if(view==='add'&&!state.editing)resetForm();
   render();window.scrollTo(0,0);
   if(view==='add')focusAmount();
@@ -832,7 +867,7 @@ function render(){
   $('#today').textContent=new Date().toLocaleDateString('en-CA',{weekday:'long',month:'long',day:'numeric'});
   var cs=currencies(),ch=$('#curchips');
   ch.innerHTML=cs.length>1?cs.map(function(c){return '<button class="chip'+(c===state.cur?' on':'')+'" data-cur="'+c+'">'+c+'</button>'}).join(''):'';
-  ({home:renderHome,activity:renderActivity,overview:renderOverview,more:renderMore,add:function(){}})[state.view]();
+  ({home:renderHome,activity:renderActivity,overview:renderOverview,more:renderMoreHub,accounts:renderAccounts,data:renderData,add:function(){}})[state.view]();
 }
 
 /* ---------- category icons ---------- */
@@ -912,7 +947,7 @@ function renderHome(){
     +'<div class="stat"><span>Last 7 days</span><b class="num">'+fmt(wk,c)+'</b></div>'
     +'<div class="stat"><span>Daily avg</span><b class="num">'+fmt(avg,c)+'</b></div></div></div>';
   var accs=db.accounts.filter(function(a){return a.currency===c});
-  h+='<div><div class="card-h" style="padding:0 2px"><h2>Accounts</h2><button class="link" data-view="more">Manage</button></div><div class="scroller">'
+  h+='<div><div class="card-h" style="padding:0 2px"><h2>Accounts</h2><button class="link" data-view="accounts">Manage</button></div><div class="scroller">'
     +accs.map(function(a){return '<div class="acct"><div class="n">'+esc(a.name)+(a.kind==='credit'?' <span class="tag">CARD</span>':'')+'</div><div class="v num" style="color:'+(balance(a)<0?'var(--expense)':'var(--ink)')+'">'+fmt(balance(a),a.currency)+'</div></div>'}).join('')+'</div></div>';
   var rec=sorted().slice(0,7);
   h+='<div class="card"><div class="card-h"><h2>Recent</h2><button class="link" data-view="activity">See all</button></div><div class="list">'+groupedList(rec)+'</div></div>';
@@ -1025,7 +1060,7 @@ function renderSubChips(){ // subcategory chips sit right under the Category box
 function fillCats(selCat,selSub){ // no argument: first category and its first subcategory
   var cats=db.categories[ftype]||{};
   if(selCat){setCat(selCat,selSub||'');return}
-  var first=Object.keys(cats)[0];
+  var first=orderedCatNames(ftype)[0];
   setCat(first||'','');
 }
 var ACC_PALETTE=['#0E9AA7','#F0A62B','#8E7DBE','#5C80BC','#7AC74F','#B5838D'];
@@ -1082,12 +1117,17 @@ function buildPicker(){
   }
   buildCatPicker();
 }
+function orderedCatNames(type){
+  var first=[],rest=[];
+  Object.keys(db.categories[type]||{}).forEach(function(n){((INCOME_CATS.indexOf(n)>=0)===(type==='income')?first:rest).push(n)});
+  return first.concat(rest);
+}
 function buildCatPicker(){
-  var cats=db.categories[ftype]||{},cc=$('#f-cat').value,names=Object.keys(cats);
-  $('#pickertitle').textContent=ftype==='income'?'Income category':'Expense category';
+  var cats=db.categories[ftype]||{},cc=$('#f-cat').value,names=orderedCatNames(ftype);
+  $('#pickertitle').textContent='Category';
   $('#pickerbody').innerHTML=names.length?'<div class="pgrid">'+names.map(function(c){
     return '<button type="button" class="ptile'+(c===cc?' on':'')+'" data-pcat="'+esc(c)+'"><span class="dot" style="background:'+catColor(c)+'">'+icon(c)+'</span><span class="pn">'+esc(c)+'</span></button>';
-  }).join('')+'</div>':'<div class="empty">No categories yet. Add some under More.</div>';
+  }).join('')+'</div>':'<div class="empty">No categories yet. Add some under More › Accounts &amp; categories.</div>';
 }
 function openPicker(mode,field){pickMode=mode||'cat';if(field)pickField=field;
   if(pickMode==='date'){var v=$('#f-date').value||ymd(new Date());calY=+v.slice(0,4);calM=+v.slice(5,7)-1}
@@ -1145,22 +1185,35 @@ function submitForm(e){
 }
 
 /* ---------- MORE (settings) ---------- */
-function renderMore(){
+function renderData(){
   renderCloud();renderAdmin();
   var ia=$('#imp-acc'),prev=ia.value;ia.innerHTML=accOpts(prev&&acct(prev)?prev:(db.accounts[0]||{}).id);renderUndo();
+}
+function renderMoreHub(){
+  var t='Sign in, import statements, backup and restore',pc=pendingCount();
+  if(cloud.on){
+    if(!cloud.session)t='Not signed in · import, backup and restore';
+    else if(cloud.profile&&cloud.profile.status==='pending')t='Waiting for approval';
+    else if(pc)t=pc+(pc===1?' person is':' people are')+' waiting for your approval';
+    else if(cloud.status==='conflict')t='Needs your decision';
+    else if(cloud.session.user&&cloud.session.user.email)t='Signed in as '+cloud.session.user.email;
+  }
+  $('#hubdatasub').textContent=t;
+}
+function renderAccounts(){
   $('#acctlist').innerHTML=db.accounts.map(function(a){
     return '<div class="acctedit" data-acct="'+a.id+'"><div class="inline"><input class="in sm" data-f="name" value="'+esc(a.name)+'" aria-label="Account name"><button class="btn sm danger" data-act="delacct" data-confirm="Tap again to delete">Delete</button></div>'
      +'<div class="two"><select class="in sm" data-f="kind" aria-label="Account type"><option value="bank"'+(a.kind==='bank'?' selected':'')+'>Bank account</option><option value="credit"'+(a.kind==='credit'?' selected':'')+'>Credit card</option></select>'
      +'<select class="in sm" data-f="currency" aria-label="Currency">'+['CAD','INR','USD','EUR','GBP'].map(function(c){return '<option'+(a.currency===c?' selected':'')+'>'+c+'</option>'}).join('')+'</select>'
      +'<input class="in sm" data-f="opening" inputmode="decimal" value="'+(a.opening||0)+'" aria-label="Opening balance"></div></div>';
   }).join('')||'<div class="empty">No accounts yet.</div>';
-  ['expense','income'].forEach(function(type){
+  ['expense'].forEach(function(type){
     var cats=db.categories[type];
     $('#cat-'+type).innerHTML=Object.keys(cats).map(function(c){
       return '<details class="cd" data-type="'+type+'" data-cat="'+esc(c)+'"'+(state.openCat['m:'+type+c]?' open':'')+'><summary><span class="sw" style="width:10px;height:10px;border-radius:4px;background:'+catColor(c)+'"></span><span style="flex:1">'+esc(c)+'</span><span class="muted small">'+cats[c].length+'</span></summary>'
        +'<div class="subchips">'+cats[c].map(function(s){return '<span class="subchip">'+esc(s)+'<button data-act="delsub" data-sub="'+esc(s)+'" aria-label="Remove '+esc(s)+'">×</button></span>'}).join('')+'</div>'
        +'<div class="inline"><input class="in sm" placeholder="New subcategory" data-newsub><button class="btn sm ghost" data-act="addsub">Add</button><button class="btn sm danger" data-act="delcat" data-confirm="Tap again">Remove</button></div></details>';
-    }).join('')+'<div class="inline" style="margin-top:12px"><input class="in sm" placeholder="New '+type+' category" data-newcat="'+type+'"><button class="btn sm" data-act="addcat" data-type="'+type+'">Add</button></div>';
+    }).join('')+'<div class="inline" style="margin-top:12px"><input class="in sm" placeholder="New category" data-newcat="'+type+'"><button class="btn sm" data-act="addcat" data-type="'+type+'">Add</button></div>';
   });
 }
 
@@ -1349,7 +1402,6 @@ function histMap(){
   return m;
 }
 function categorise(r,hist){
-  if(r.kind==='credit'){var f=fitCat('income','Refunds','');return {cat:f[0],sub:f[1],conf:'known'}}
   var key=merchantKey(r.desc),up=r.desc.toUpperCase(),hit,f2;
   if(db.rules&&db.rules[key]){f2=fitCat('expense',db.rules[key][0],db.rules[key][1]);return {cat:f2[0],sub:f2[1],conf:'known'}}
   if(hist[key]){f2=fitCat('expense',hist[key][0],hist[key][1]);return {cat:f2[0],sub:f2[1],conf:'known'}}
@@ -1503,22 +1555,22 @@ document.addEventListener('click',function(e){
   else if(act==='usecloud'){resolveConflict('cloud');return}
   else if(act==='usedevice'){confirmBtn(el,function(){resolveConflict('device')});return}
   if(act==='clearsamples'){db.txns=db.txns.filter(function(t){return !t.sample});save();toast('Sample entries cleared');render()}
-  else if(act==='addacct'){db.accounts.push({id:uid(),name:'New account',kind:'bank',currency:state.cur,opening:0});save();renderMore()}
+  else if(act==='addacct'){db.accounts.push({id:uid(),name:'New account',kind:'bank',currency:state.cur,opening:0});save();renderAccounts()}
   else if(act==='delacct'){confirmBtn(el,function(){
     var id=box.dataset.acct;
     if(db.txns.some(function(t){return t.account===id||t.toAccount===id})){toast('This account has transactions. Edit or delete them first.');return}
-    db.accounts=db.accounts.filter(function(a){return a.id!==id});save();renderMore()})}
-  else if(act==='addsub'){var inp=$('[data-newsub]',cd),v=inp.value.trim();if(!v)return;var arr=db.categories[cd.dataset.type][cd.dataset.cat];if(arr.indexOf(v)<0)arr.push(v);state.openCat['m:'+cd.dataset.type+cd.dataset.cat]=true;save();renderMore()}
-  else if(act==='delsub'){var a2=db.categories[cd.dataset.type][cd.dataset.cat];a2.splice(a2.indexOf(el.dataset.sub),1);state.openCat['m:'+cd.dataset.type+cd.dataset.cat]=true;save();renderMore()}
-  else if(act==='delcat'){confirmBtn(el,function(){delete db.categories[cd.dataset.type][cd.dataset.cat];save();renderMore();toast('Category removed. Past entries keep their label.')})}
-  else if(act==='addcat'){var ty=el.dataset.type,inp2=$('[data-newcat="'+ty+'"]'),nm=inp2.value.trim();if(!nm)return;if(!db.categories[ty][nm])db.categories[ty][nm]=['General'];state.openCat['m:'+ty+nm]=true;save();renderMore()}
+    db.accounts=db.accounts.filter(function(a){return a.id!==id});save();renderAccounts()})}
+  else if(act==='addsub'){var inp=$('[data-newsub]',cd),v=inp.value.trim();if(!v)return;var arr=db.categories[cd.dataset.type][cd.dataset.cat];if(arr.indexOf(v)<0)arr.push(v);state.openCat['m:'+cd.dataset.type+cd.dataset.cat]=true;save();renderAccounts()}
+  else if(act==='delsub'){var a2=db.categories[cd.dataset.type][cd.dataset.cat];a2.splice(a2.indexOf(el.dataset.sub),1);state.openCat['m:'+cd.dataset.type+cd.dataset.cat]=true;save();renderAccounts()}
+  else if(act==='delcat'){confirmBtn(el,function(){delete db.categories[cd.dataset.type][cd.dataset.cat];save();renderAccounts();toast('Category removed. Past entries keep their label.')})}
+  else if(act==='addcat'){var ty=el.dataset.type,inp2=$('[data-newcat="'+ty+'"]'),nm=inp2.value.trim();if(!nm)return;if(!db.categories[ty][nm])db.categories[ty][nm]=['General'];state.openCat['m:'+ty+nm]=true;save();renderAccounts()}
   else if(act==='togglesearch'){var qi=$('#q');if(qi.hidden){qi.hidden=false;el.classList.add('on');qi.focus()}else{qi.hidden=true;qi.value='';state.q='';el.classList.remove('on');renderActivity()}}
   else if(act==='openpicker')openPicker('cat');
   else if(act==='opendate')openPicker('date');
   else if(act==='caltoday'){setDate(ymd(new Date()));closePicker()}
   else if(act==='openacc')openPicker('acc',el.dataset.field);
   else if(act==='closepicker')closePicker();
-  else if(act==='gotoimport'){go('more');var ic=$('#importcard');if(ic)ic.scrollIntoView()}
+  else if(act==='gotoimport'){go('data');var ic=$('#importcard');if(ic)ic.scrollIntoView()}
   else if(act==='imppreview'){stPlan=null;impPlan=buildImport($('#imptext').value);renderImportPreview()}
   else if(act==='impgo'){
     if(!impPlan||!impPlan.ok||!impPlan.ok.length)return;
@@ -1528,14 +1580,14 @@ document.addEventListener('click',function(e){
     db.txns=db.txns.concat(impPlan.ok);db.lastImport=impPlan.ok.map(function(t){return t.id});save();
     var n=impPlan.ok.length;state.actMonth=impPlan.max.slice(0,7)>mkey(new Date())?mkey(new Date()):impPlan.max.slice(0,7);
     impPlan=null;$('#imptext').value='';toast(n+' transactions imported');go('activity')}
-  else if(act==='impundo'){confirmBtn(el,function(){var ids=db.lastImport||[];db.txns=db.txns.filter(function(t){return ids.indexOf(t.id)<0});db.lastImport=[];save();toast('Import undone');renderMore()})}
+  else if(act==='impundo'){confirmBtn(el,function(){var ids=db.lastImport||[];db.txns=db.txns.filter(function(t){return ids.indexOf(t.id)<0});db.lastImport=[];save();toast('Import undone');renderData()})}
   else if(act==='mkbackup'){$('#backup').value=JSON.stringify(db);toast('Backup ready. Tap Copy.')}
   else if(act==='copybackup'){
     var ta=$('#backup');if(!ta.value)ta.value=JSON.stringify(db);
     var ok=function(){toast('Backup copied')},no=function(){ta.focus();ta.select();toast('Select all and copy manually')};
     try{navigator.clipboard.writeText(ta.value).then(ok,no)}catch(x){no()}}
   else if(act==='restore'){confirmBtn(el,function(){
-    try{var d=JSON.parse($('#restore').value);if(!(d&&Array.isArray(d.accounts)&&d.categories&&Array.isArray(d.txns)))throw 0;db=d;save();toast('Data restored');$('#restore').value='';render()}
+    try{var d=JSON.parse($('#restore').value);if(!(d&&Array.isArray(d.accounts)&&d.categories&&Array.isArray(d.txns)))throw 0;migrate(d);migrateCategories(d);db=d;save();toast('Data restored');$('#restore').value='';render()}
     catch(x){toast('That does not look like a Pocket Ledger backup')}})}
 });
 document.addEventListener('change',function(e){
