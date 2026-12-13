@@ -83,7 +83,14 @@ There is no email or push notification; you check in the app.
 - Re-importing the same statement is safe: entries already in the app are skipped.
 - Only CIBC **credit card** statements are supported so far. Chequing/savings statements need their own reader (add one once a sample PDF layout is available).
 
-**Importing a CSV:** More -> Import transactions accepts CSV with columns `date, type, amount, category, subcategory, account, to_account, description`.
+**Importing a bank CSV download (any bank, with or without a header row):** More -> Sync, import & backup -> choose the CSV.
+- The app works out the columns from the data (date, description, money out, money in or one signed amount, card number) and shows what it found with a sample value under each. Correct any column with its dropdown; the layout is remembered (`csvMaps` in your ledger).
+- The account comes from the card number when there is one; otherwise it guesses (an interest-only file goes to Savings, otherwise Chequing). Check the **Add to account** box.
+- Money moving between your own accounts is detected and saved as a **transfer**, not as spending or income: card payments, "internet transfer to/from account", and payments to a payee whose name contains another of your account names (for example a payee called "... ICICI"). Any row can be switched to or from a transfer in its dropdown, and the app remembers it per payee.
+- The same transfer appearing in two files (the card file and the chequing file) is saved once.
+- Duplicates are matched by account, amount, merchant and a date within 5 days, so a PDF import (purchase dates) and a CSV import (posting dates) of the same purchases do not double up.
+- Categories are guessed the same way as for PDFs; bank wording is recognised (salary deposits, service charges and rebates, interest, ATM withdrawals).
+- If the first row is a header with the words `date` and `amount`, the original importer is used (columns `date, type, amount, category, subcategory, account, to_account, description`).
 
 **Moving data between copies of the app:** More -> Backup & restore -> Create backup -> Copy; on the other copy paste into Restore.
 
