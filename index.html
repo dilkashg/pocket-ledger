@@ -1188,6 +1188,9 @@ function submitForm(e){
 function renderData(){
   renderCloud();renderAdmin();
   var ia=$('#imp-acc'),prev=ia.value;ia.innerHTML=accOpts(prev&&acct(prev)?prev:(db.accounts[0]||{}).id);renderUndo();
+  // a preview left open must reflect what is in the app right now (e.g. after Undo or deleting entries)
+  if(stPlan){stMarkDups(stPlan);renderStmt()}
+  else if(impPlan&&!impPlan.error&&$('#imptext').value){impPlan=buildImport($('#imptext').value);renderImportPreview()}
 }
 function renderMoreHub(){
   var t='Sign in, import statements, backup and restore',pc=pendingCount();
